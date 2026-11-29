@@ -1,0 +1,27 @@
+# Dépendances Python de NeuroTrace (Python 3.12).
+# Installation : pip install -r requirements.txt
+# Versions figées (==) pour que tout le monde ait exactement le même environnement.
+
+# PyTorch en version CPU uniquement (bien plus léger que la version GPU/CUDA).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+
+# IA : images, calculs, résultats
+numpy==2.5.4
+pillow==13.0.0
+opencv-python-headless==5.1.0.95
+scikit-learn==1.9.1
+pandas==3.1.1
+matplotlib==3.11.2
+
+# Traçabilité : client HTTP vers le gateway Fabric
+requests==2.34.2
+
+# API web (prévue)
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+
+# Tests
+pytest==9.2.0
