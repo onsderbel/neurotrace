@@ -12,14 +12,20 @@ Le notaire ne garde pas les documents (les images restent hors chaîne), il gard
 
 ### Images (dossier `samples/demo/`, ignoré par Git)
 
-Télécharger le dataset Kaggle `masoudnickparvar/brain-tumor-mri-dataset`, puis copier dans `samples/demo/` :
+Extraites de `archive.zip` (dataset Kaggle `masoudnickparvar/brain-tumor-mri-dataset`, dossier `Testing/`).
+Résultats **vérifiés sur le PC le 29/11/2026** avec le modèle 1.0.0 :
 
-| Fichier | Rôle dans la démo | Résultat attendu (mesuré dans Colab, à confirmer en répétition) |
+| Fichier | Rôle dans la démo | Résultat |
 |---|---|---|
-| `Testing/glioma/Te-gl_10.jpg` | cas accepté | gliome, confiance 1,00 → **Accepté** |
-| `Testing/glioma/Te-gl_1.jpg` | cas « Révision requise » | gliome, 0,8289 → **Révision requise** (vérifié localement) |
-| `Testing/glioma/Te-gl_170.jpg` | (optionnel) erreur du modèle interceptée | « notumor », 0,47 → **Rejeté** (c'est en réalité un gliome) |
-| `uniforme.png` (à générer) | image invalide | **Rejeté**, arrêt avant l'IA |
+| `Te-gl_10.jpg` | cas accepté | gliome, confiance 1,0000 → **Accepté** |
+| `Te-gl_1.jpg` | cas « Révision requise » | gliome, 0,8289 → **Révision requise** |
+| `Te-gl_170.jpg` | (optionnel) erreur du modèle interceptée | « notumor », 0,4749 → **Rejeté** (c'est en réalité un gliome) |
+| `Te-no_1.jpg` | (optionnel) question piège | « notumor », 1,0000 → **Révision requise** : attention Grad-CAM diffuse (80 % de l'image) |
+| `uniforme.png` | image invalide | **Rejeté**, arrêt avant l'IA |
+
+Pour les récupérer à nouveau (archive dans les Téléchargements Windows) :
+
+    cd ~/neurotrace && mkdir -p samples/demo && unzip -j -o /mnt/c/Users/MSI/Downloads/archive.zip Testing/glioma/Te-gl_10.jpg Testing/glioma/Te-gl_1.jpg Testing/glioma/Te-gl_170.jpg Testing/notumor/Te-no_1.jpg -d samples/demo
 
 Générer l'image invalide (une image grise unie, sans contenu) :
 
@@ -143,6 +149,7 @@ on ne peut pas le réécrire sans que la vérification le voie. »
 | Quelle précision ? | 94,75 % sur 1600 images de test jamais vues ; gliome moins bien reconnu (rappel 0,82). |
 | D'où vient l'horodatage ? | De la transaction Fabric, identique sur tous les pairs ; il est proposé par le client, ce n'est pas une horloge certifiée. |
 | Pourquoi un orchestrateur sans IA générative ? | Des règles explicites, qu'on peut auditer ligne par ligne ; un LLM n'apporterait rien ici. |
+| Pourquoi `Te-no_1.jpg` (100 % « pas de tumeur ») part en révision ? | Le contrôle Grad-CAM (seuil provisoire 60 %) signale une attention diffuse. Sans tumeur, le modèle n'a rien de précis à regarder : cette règle est mal adaptée à la classe `notumor`, c'est une limite à calibrer. |
 | Limite principale du dataset ? | Les images « pas de tumeur » viennent d'une autre source : le modèle peut apprendre le style plutôt que la tumeur. |
 
 ## Plan B
