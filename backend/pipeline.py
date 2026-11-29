@@ -1,9 +1,12 @@
 """Point de branchement de l'orchestrateur.
 
-Aujourd'hui : un orchestrateur SIMULÉ (données synthétiques) avec la même interface que celui
-d'Ons : run(case_id, png_bytes). Quand le sien est prêt, seule build_orchestrator() change.
+Par défaut : le vrai orchestrateur (orchestrator/), avec le modèle chargé une seule fois au démarrage.
+StubOrchestrator (données synthétiques, même interface run(case_id, png_bytes)) reste disponible :
+pour les tests de l'API, ou avec NEUROTRACE_ORCHESTRATOR=stub (démarrage rapide, sans modèle).
 """
 import json
+import os
+from pathlib import Path
 
 from traceability.recorder import ArtifactRecorder
 
@@ -35,6 +38,14 @@ class StubOrchestrator:
         return final
 
 
+DEFAULT_MODEL = Path(__file__).resolve().parents[1] / "ai" / "models" / "neurotrace_model.pt"
+
+
 def build_orchestrator(recorder: ArtifactRecorder):
-    """Appelée UNE fois au démarrage de l'API (c'est aussi là qu'on chargera le modèle d'Ons)."""
-    return StubOrchestrator(recorder)   # Ons : return Orchestrator(recorder, ...) après load_model()
+    """Appelée UNE fois au démarrage de l'API : c'est ici que le modèle est chargé."""
+    if os.environ.get("NEUROTRACE_ORCHESTRATOR") == "stub":
+        return StubOrchestrator(recorder)
+    from ai.inference import load_model           # import tardif : torch n'est chargé que si besoin
+    from orchestrator import Orchestrator
+    model = load_model(os.environ.get("NEUROTRACE_MODEL", DEFAULT_MODEL))   # ModelLoadError si absent
+    return Orchestrator(recorder, model)
