@@ -5,8 +5,10 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend.app import create_app
+from backend.pipeline import StubOrchestrator
 from traceability.blockchain_client import BlockchainError
 from traceability.fake_client import FakeBlockchainClient
+from traceability.recorder import ArtifactRecorder
 from traceability.storage import CaseStorage
 from traceability.verify import STATUS_KO, STATUS_OK
 
@@ -24,7 +26,9 @@ def upload(c, data=None):
 @pytest.fixture
 def env(tmp_path):
     client, storage = FakeBlockchainClient(), CaseStorage(root=tmp_path)
-    return TestClient(create_app(client=client, storage=storage)), client, storage
+    # Orchestrateur simulé : ces tests portent sur l'API, pas sur l'IA (voir orchestrator/tests)
+    stub = StubOrchestrator(ArtifactRecorder(client, storage))
+    return TestClient(create_app(client=client, storage=storage, orchestrator=stub)), client, storage
 
 
 def test_upload_complet(env):
