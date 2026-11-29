@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuroTrace</title>
+<!--
+  Interface web de NeuroTrace (section 7 du sujet).
+  HTML + CSS + JavaScript simples : pas de framework, pas de compilation, pas de fichier externe.
+
+  La page ne fait qu'appeler l'API FastAPI (même adresse que la page, donc pas de problème CORS) :
+    POST /cases                   envoyer une IRM : l'API crée le case_id et lance l'orchestrateur
+    GET  /cases/{id}              résultat final (final_result.json)
+    GET  /cases/{id}/history      artefacts enregistrés sur la blockchain
+    POST /cases/{id}/verify       recalcule les SHA-256 et les compare à la blockchain
+    GET  /cases/{id}/files/{nom}  images du cas (route de lecture ajoutée pour l'interface)
+
+  Aucun bouton ne modifie un fichier : pour la démonstration de fraude, on modifie un fichier à la main.
+  Sécurité : les données reçues sont toujours insérées avec textContent (jamais innerHTML).
+-->
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #fff; --text: #1c2430; --muted: #5d6b7c; --line: #dde3ea; --blue: #2457c5;
+    --green: #1f8a4c; --green-bg: #e6f4ec; --orange: #c9770a; --orange-bg: #fdf1df;
+    --red: #c0392b; --red-bg: #fdecea; --grey: #6c757d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+
+  /* Bandeau permanent : « sticky » le garde en haut de l'écran même quand on fait défiler la page */
+  #disclaimer { position: sticky; top: 0; z-index: 10; background: #b3261e; color: #fff; text-align: center;
+                padding: 8px 16px; font-weight: 700; letter-spacing: .3px; }
+
+  header { background: #14213d; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 2px 0 0; color: #c9d3e3; font-size: 13px; }
+  main { max-width: 1150px; margin: 0 auto; padding: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+  button { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  button.secondary { background: #fff; color: var(--blue); border: 1px solid var(--blue); }
+  input[type=text] { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; width: 140px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .hidden { display: none !important; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+
+  #message { padding: 10px 14px; border-radius: 8px; margin-bottom: 18px; }
+  #message.info { background: #e8efff; }
+  #message.error { background: var(--red-bg); color: var(--red); }
+  #case-created { font-size: 18px; margin-top: 10px; }
+  #case-created strong { font-family: ui-monospace, Consolas, monospace; }
+
+  /* Statut : vert Accepté, orange Révision requise, rouge Rejeté (gris : erreur technique) */
+  .status { display: inline-block; padding: 6px 16px; border-radius: 999px; color: #fff; font-size: 18px; font-weight: 700; }
+  .status.ACCEPTED { background: var(--green); }
+  .status.REVIEW_REQUIRED { background: var(--orange); }
+  .status.REJECTED { background: var(--red); }
+  .status.ERROR { background: var(--grey); }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 14px 0; font-size: 16px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; font-weight: 600; }
+  ul { margin: 6px 0; padding-left: 20px; }
+
+  /* Image prétraitée et Grad-CAM côte à côte */
+  .images { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  figure { margin: 0; }
+  figure img { width: 100%; max-width: 340px; aspect-ratio: 1; border-radius: 6px; border: 1px solid var(--line); background: #000; display: block; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .noimage { max-width: 340px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted);
+             font-size: 13px; text-align: center; padding: 14px 10px; }
+
+  /* Chaîne de provenance : 7 colonnes égales, une flèche dessinée avant chaque boîte sauf la première */
+  .chain { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 18px; }
+  @media (max-width: 900px) { .chain { grid-template-columns: repeat(2, minmax(0, 1fr)); } .artifact + .artifact::before { display: none; } }
+  .artifact { position: relative; border: 2px solid var(--line); border-radius: 8px; padding: 8px 9px; font-size: 12px;
+              background: #fff; overflow-wrap: anywhere; }
+  .artifact + .artifact::before { content: "→"; position: absolute; left: -16px; top: 40%; color: var(--muted); font-size: 15px; }
+  .artifact h3 { font-size: 13px; margin: 0 0 4px; }
+  .artifact .type { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+  .artifact .field { color: var(--muted); }
+  .artifact.missing { background: #f7f8fa; color: var(--muted); border-style: dashed; }
+  .artifact.ok { border-color: var(--green); background: var(--green-bg); }
+  .artifact.ko { border-color: var(--red); background: var(--red-bg); }
+
+  #verify-result { margin-top: 14px; padding: 12px 16px; border-radius: 8px; font-size: 18px; font-weight: 700; }
+  #verify-result.ok { background: var(--green-bg); color: var(--green); }
+  #verify-result.ko { background: var(--red-bg); color: var(--red); }
+  #verify-result.pending { background: #e8efff; color: var(--text); font-weight: 400; font-size: 15px; }
+  #verify-result ul { font-size: 15px; font-weight: 400; color: var(--text); }
+
+  /* Détails techniques (repliés) */
+  details summary { cursor: pointer; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .PASS, .OK { color: var(--green); font-weight: 600; }
+  .REVIEW, .STOPPED { color: var(--orange); font-weight: 600; }
+  .FAIL, .ERROR-text { color: var(--red); font-weight: 600; }
+  .SKIPPED { color: var(--muted); }
+  h4 { margin: 16px 0 4px; }
+</style>
+</head>
+<body>
+
+<div id="disclaimer">Prototype pédagogique, pas un diagnostic</div>
+
+<header>
+  <h1>NeuroTrace</h1>
+  <p>Analyse d'IRM cérébrale par IA et traçabilité des résultats sur Hyperledger Fabric</p>
+</header>
+
+<main>
+  <!-- 1. Chargement d'une image -->
+  <div class="card">
+    <div class="grid2">
+      <div>
+        <h2>1. Charger une IRM</h2>
+        <div class="row">
+          <input type="file" id="file" accept=".jpg,.jpeg,.png">
+          <button id="analyse" disabled>Analyser</button>
+        </div>
+        <div id="case-created" class="hidden">Cas créé : <strong id="case-id"></strong></div>
+      </div>
+      <div>
+        <h2>Ouvrir un cas existant</h2>
+        <div class="row">
+          <input type="text" id="case-input" placeholder="CASE_001">
+          <button class="secondary" id="open">Ouvrir</button>
+        </div>
+        <p class="muted">Sert à la démonstration : on modifie un fichier à la main, on rouvre le cas et on vérifie.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="message" class="hidden"></div>
+
+  <section id="case" class="hidden">
+    <!-- 2. Résultat -->
+    <div class="card">
+      <h2>2. Résultat de l'analyse</h2>
+      <span id="status" class="status"></span>
+      <dl class="facts">
+        <dt>Classe prédite</dt><dd id="class"></dd>
+        <dt>Confiance</dt><dd id="confidence"></dd>
+      </dl>
+      <ul id="reasons"></ul>
+      <div class="images">
+        <figure id="fig-pre"></figure>
+        <figure id="fig-cam"></figure>
+      </div>
+      <p class="muted" id="cam-note">Grad-CAM est une aide à l'interprétation : les zones chaudes montrent où le modèle a regardé, pas la présence prouvée d'une tumeur.</p>
+    </div>
+
+    <!-- 3. Blockchain -->
+    <div class="card">
+      <h2>3. Blockchain : chaîne de provenance</h2>
+      <p class="muted">La blockchain ne contient que les empreintes SHA-256 et des métadonnées, jamais les images.</p>
+      <div class="chain" id="chain"></div>
+
+      <!-- 4. Vérification -->
+      <p style="margin-top:16px"><button id="verify">Vérifier l'intégrité</button></p>
+      <div id="verify-result" class="hidden"></div>
+    </div>
+
+    <!-- Détails pour le jury : repliés par défaut -->
+    <div class="card">
+      <details>
+        <summary>Détails techniques (scores, contrôles de validation, journal des agents)</summary>
+        <h4>Scores des 4 classes</h4>
+        <table><tbody id="scores"></tbody></table>
+        <h4>Contrôles de validation</h4>
+        <table><thead><tr><th>Contrôle</th><th>Résultat</th><th>Détail</th></tr></thead><tbody id="checks"></tbody></table>
+        <h4>Journal des agents <span class="muted">(haché et ancré sur la blockchain avec le résultat final)</span></h4>
+        <table><thead><tr><th>#</th><th>Agent</th><th>Action</th><th>Statut</th><th>Détail</th><th>Durée</th></tr></thead><tbody id="journal"></tbody></table>
+      </details>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+// ------------------------------------------------------------ libellés en français
+
+const CLASS_LABELS = { glioma: "Gliome", meningioma: "Méningiome", notumor: "Pas de tumeur", pituitary: "Tumeur hypophysaire" };
+const STATUS_LABELS = { ACCEPTED: "Accepté", REVIEW_REQUIRED: "Révision requise", REJECTED: "Rejeté", ERROR: "Erreur de traitement" };
+// Ordre de la chaîne de provenance (le même que dans le chaincode et le recorder)
+const CHAIN = [
+  ["ORIGINAL_IMAGE", "Original", "original.png"],
+  ["PREPROCESSED_IMAGE", "Prétraitée", "preprocessed.png"],
+  ["FEATURES", "Caractéristiques", "features.json"],
+  ["PREDICTION", "Prédiction", "prediction.json"],
+  ["VALIDATION", "Validation", "validation.json"],
+  ["EXPLANATION", "Explication", "gradcam.png"],
+  ["FINAL_RESULT", "Résultat", "final_result.json"],
+];
+const LABEL_OF_FILE = Object.fromEntries(CHAIN.map(([, label, file]) => [file, label]));
+
+// ------------------------------------------------------------ petits outils
+
+const $ = (id) => document.getElementById(id);
+let currentCase = null;
+
+// Crée un élément ; le texte passe par textContent, il n'est donc jamais exécuté comme du code
+function el(tag, text, className) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (className) e.className = className;
+  return e;
+}
+function tableRow(cells) {
+  const tr = el("tr");
+  for (const c of cells) {
+    const td = el("td");
+    if (c instanceof Node) td.appendChild(c); else td.textContent = (c === null || c === undefined) ? "–" : c;
+    tr.appendChild(td);
+  }
+  return tr;
+}
+const shortHash = (h) => (h ? h.slice(0, 12) + "…" : "–");
+
+function showMessage(text, kind) {
+  const m = $("message");
+  m.textContent = text || "";
+  m.className = text ? kind : "hidden";
+}
+
+// Appel à l'API. Si la réponse est une erreur, on lève une Error avec le message du serveur.
+async function api(path, options) {
+  const r = await fetch(path, options);
+  let body = null;
+  try { body = await r.json(); } catch (_) { /* pas de JSON */ }
+  if (!r.ok) {
+    let d = body && body.detail !== undefined ? body.detail : `erreur ${r.status}`;
+    if (Array.isArray(d)) d = "identifiant invalide (format attendu : CASE_001)";
+    else if (typeof d === "object") d = d.error || JSON.stringify(d);
+    throw new Error(d);
+  }
+  return body;
+}
+
+// ------------------------------------------------------------ 1. chargement d'une image
+
+$("file").addEventListener("change", () => { $("analyse").disabled = !$("file").files[0]; });
+
+$("analyse").addEventListener("click", async () => {
+  const f = $("file").files[0];
+  if (!f) return;
+  const form = new FormData();
+  form.append("file", f);
+  $("analyse").disabled = true;
+  $("case-created").classList.add("hidden");
+  showMessage("Analyse en cours : prétraitement, IA, Grad-CAM, validation, puis enregistrement de chaque étape sur la blockchain…", "info");
+  try {
+    const body = await api("/cases", { method: "POST", body: form });
+    $("case-id").textContent = body.case_id;            // le case_id créé par l'API
+    $("case-created").classList.remove("hidden");
+    showMessage("", "");
+    await showCase(body.case_id, body.result);
+  } catch (e) {
+    showMessage("Échec : " + e.message, "error");
+  } finally {
+    $("analyse").disabled = false;
+  }
+});
+
+$("open").addEventListener("click", openCase);
+$("case-input").addEventListener("keydown", (e) => { if (e.key === "Enter") openCase(); });
+
+async function openCase() {
+  const id = $("case-input").value.trim().toUpperCase();
+  if (!id) return;
+  $("case-created").classList.add("hidden");
+  try {
+    const body = await api("/cases/" + encodeURIComponent(id));
+    showMessage("", "");
+    await showCase(body.case_id, body.result);
+  } catch (e) {
+    showMessage("Échec : " + e.message, "error");
+  }
+}
+
+// Adresse du type http://localhost:8000/?case=CASE_001 : ouvre directement ce cas
+const fromUrl = new URLSearchParams(location.search).get("case");
+if (fromUrl) { $("case-input").value = fromUrl; openCase(); }
+
+// ------------------------------------------------------------ 2. résultat
+
+async function showCase(caseId, result) {
+  currentCase = caseId;
+  $("case-input").value = caseId;
+  $("case").classList.remove("hidden");
+  $("verify-result").classList.add("hidden");
+
+  const status = result.status in STATUS_LABELS ? result.status : "ERROR";
+  $("status").className = "status " + status;
+  $("status").textContent = STATUS_LABELS[status];
+  $("class").textContent = result.predicted_class ? (CLASS_LABELS[result.predicted_class] || result.predicted_class)
+                                                  : "– (arrêt avant l'IA)";
+  $("confidence").textContent = typeof result.confidence === "number" ? (result.confidence * 100).toFixed(2) + " %" : "–";
+  $("reasons").replaceChildren(...(result.reasons || []).map((r) => el("li", r)));
+
+  // Les images viennent de la route de lecture ; « t » force le navigateur à relire le fichier
+  const t = Date.now();
+  showImage($("fig-pre"), `/cases/${caseId}/files/preprocessed.png?t=${t}`, "Image prétraitée (224 × 224)");
+  showImage($("fig-cam"), `/cases/${caseId}/files/gradcam.png?t=${t}`, "Carte Grad-CAM");
+
+  await Promise.all([loadChain(caseId), loadDetails(caseId, result)]);
+}
+
+function showImage(figure, src, caption) {
+  figure.replaceChildren();
+  const img = el("img");
+  img.alt = caption;
+  img.onerror = () => {               // image absente (arrêt précoce) ou route non disponible
+    img.replaceWith(el("div", "Image non disponible pour ce cas", "noimage"));
+  };
+  img.src = src;
+  figure.append(img, el("figcaption", caption));
+}
+
+// ------------------------------------------------------------ 3. chaîne de provenance
+
+async function loadChain(caseId) {
+  const chain = $("chain");
+  chain.replaceChildren(el("span", "Lecture de la blockchain…", "muted"));
+  let artifacts;
+  try {
+    artifacts = (await api(`/cases/${caseId}/history`)).artifacts;
+  } catch (e) {
+    chain.replaceChildren(el("span", "Historique indisponible : " + e.message, "muted"));
+    return;
+  }
+  const byType = Object.fromEntries(artifacts.map((a) => [a.artifact_type, a]));
+  chain.replaceChildren();
+  CHAIN.forEach(([type, label, file]) => {
+    const a = byType[type];
+    const box = el("div", null, "artifact" + (a ? "" : " missing"));
+    box.dataset.file = file;
+    box.appendChild(el("h3", label));
+    box.appendChild(el("div", type, "type"));
+    if (a) {
+      box.appendChild(field("Hash", el("code", shortHash(a.sha256))));
+      // L'identifiant de transaction n'existe que si le chaincode l'enregistre (champ tx_id)
+      box.appendChild(field("Transaction", a.tx_id ? el("code", shortHash(a.tx_id)) : el("span", "non enregistrée")));
+      box.appendChild(field("Parent", a.parent_artifact_id ? el("code", a.parent_artifact_id.replace("ART_" + caseId + "_", "")) : el("span", "aucun")));
+      box.title = `${a.artifact_id}\nSHA-256 : ${a.sha256}\nHorodatage : ${a.timestamp}` + (a.tx_id ? `\nTransaction : ${a.tx_id}` : "");
+    } else {
+      box.appendChild(el("div", "non enregistré : le traitement s'est arrêté avant"));
+    }
+    chain.appendChild(box);
+  });
+}
+
+function field(name, valueEl) {
+  const d = el("div");
+  d.append(el("span", name + " : ", "field"), valueEl);
+  return d;
+}
+
+// ------------------------------------------------------------ 4. vérification d'intégrité
+
+$("verify").addEventListener("click", async () => {
+  if (!currentCase) return;
+  const out = $("verify-result");
+  $("verify").disabled = true;
+  out.className = "pending";
+  out.textContent = "Recalcul des empreintes SHA-256 et comparaison avec la blockchain…";
+  try {
+    const report = await api(`/cases/${currentCase}/verify`, { method: "POST" });
+    const bad = report.artifacts.filter((a) => a.status !== "INTEGRITY_VERIFIED");
+    // Colorie chaque boîte de la chaîne : vert si intacte, rouge si modifiée
+    for (const box of document.querySelectorAll("#chain .artifact:not(.missing)")) {
+      box.classList.remove("ok", "ko");
+      box.classList.add(bad.some((a) => a.file === box.dataset.file) ? "ko" : "ok");
+    }
+    out.replaceChildren();
+    if (bad.length === 0) {
+      out.className = "ok";
+      out.textContent = `✔ Intégrité vérifiée : les ${report.artifacts.length} fichiers correspondent aux empreintes de la blockchain.`;
+    } else {
+      out.className = "ko";
+      out.appendChild(el("div", "✖ Modification détectée"));
+      const ul = el("ul");
+      for (const a of bad) {
+        const why = a.reason === "FILE_MISSING" ? "fichier supprimé"
+          : `empreinte enregistrée ${shortHash(a.expected_sha256)}, recalculée ${shortHash(a.actual_sha256)}`;
+        ul.appendChild(el("li", `Fichier concerné : ${a.file} (${LABEL_OF_FILE[a.file] || a.artifact_type}) — ${why}`));
+      }
+      out.appendChild(ul);
+    }
+  } catch (e) {
+    out.className = "ko";
+    out.textContent = "Vérification impossible : " + e.message;
+  } finally {
+    $("verify").disabled = false;
+  }
+});
+
+// ------------------------------------------------------------ détails techniques
+
+async function loadDetails(caseId, result) {
+  const scores = Object.entries(result.class_scores || {}).sort((a, b) => b[1] - a[1]);
+  $("scores").replaceChildren(...scores.map(([c, s]) => tableRow([CLASS_LABELS[c] || c, (s * 100).toFixed(2) + " %"])));
+  $("journal").replaceChildren(...(result.journal || []).map((e) => tableRow([String(e.step), e.agent, e.action,
+    el("span", e.status, e.status), e.detail, e.duration_ms === null || e.duration_ms === undefined ? "–" : e.duration_ms + " ms"])));
+  // Les contrôles sont lus dans validation.json (absent si le traitement s'est arrêté avant la validation)
+  try {
+    const validation = await api(`/cases/${caseId}/files/validation.json?t=${Date.now()}`);
+    $("checks").replaceChildren(...(validation.checks || []).map((c) => tableRow([c.name, el("span", c.result, c.result), c.detail])));
+  } catch (_) {
+    $("checks").replaceChildren(tableRow(["Aucune validation pour ce cas", "", ""]));
+  }
+}
+</script>
+</body>
+</html>

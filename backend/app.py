@@ -2,7 +2,10 @@
 import io
 import json
 
+from pathlib import Path as FsPath
+
 from fastapi import FastAPI, File, HTTPException, Path, UploadFile
+from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
 
 from traceability.blockchain_client import BlockchainClient, BlockchainError
@@ -16,6 +19,10 @@ from .pipeline import build_orchestrator
 MAX_UPLOAD = 10 * 1024 * 1024          # 10 Mo
 CASE_PATTERN = r"^CASE_\d{3,}$"
 Image.MAX_IMAGE_PIXELS = 50_000_000
+FRONTEND = FsPath(__file__).resolve().parents[1] / "frontend" / "index.html"
+# Liste fermée des fichiers qu'on peut lire : ceux de la chaîne de provenance, rien d'autre
+CASE_FILES = {"original.png", "preprocessed.png", "features.json", "prediction.json",
+              "validation.json", "gradcam.png", "final_result.json"}
 
 
 def to_png(data: bytes) -> bytes:
@@ -39,6 +46,22 @@ def create_app(client=None, storage=None, orchestrator=None) -> FastAPI:
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/", include_in_schema=False)
+    def interface():
+        """Interface web (une seule page : frontend/index.html)."""
+        return FileResponse(FRONTEND, media_type="text/html")
+
+    @app.get("/cases/{case_id}/files/{name}")
+    def case_file(name: str, case_id: str = Path(pattern=CASE_PATTERN)):
+        """Fichier hors chaîne d'un cas (pour l'affichage). Pour savoir s'il est intact : /verify."""
+        if name not in CASE_FILES:
+            raise HTTPException(404, f"Fichier inconnu : {name}")
+        p = storage.path(case_id, name)
+        if not p.is_file():
+            raise HTTPException(404, f"{name} absent pour {case_id}")
+        # no-store : après une falsification (démo), le navigateur doit relire le fichier modifié
+        return FileResponse(p, headers={"Cache-Control": "no-store"})
 
     @app.post("/cases", status_code=201)
     def create_case(file: UploadFile = File(...)):
