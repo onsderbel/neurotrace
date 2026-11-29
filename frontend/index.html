@@ -589,7 +589,9 @@ async function showCase(caseId, result) {
   $("ring-value").style.stroke = STATUS_COLOR[status];
   $("ring-value").style.strokeDasharray = `${len * conf} ${len}`;
   $("ring-value").style.opacity = typeof result.confidence === "number" ? 1 : 0;   // pas de confiance : anneau vide
-  $("confidence").textContent = typeof result.confidence === "number" ? (conf * 100).toFixed(1) + " %" : "—";
+  // « 100 % » plutôt que « 100.0 % » : le texte doit tenir dans l'anneau
+  $("confidence").textContent = typeof result.confidence !== "number" ? "—"
+    : conf >= 0.9995 ? "100 %" : (conf * 100).toFixed(1) + " %";
 
   $("reasons").replaceChildren(...(result.reasons || []).map((r) => { const li = el("li"); li.append(icon("info"), el("span", r)); return li; }));
 
