@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
-VALIDATOR_VERSION = "1.0.0"
+VALIDATOR_VERSION = "1.1.0"   # 1.1.0 : pas de contrôle « attention diffuse » pour « notumor »
 
 ACCEPTED = "ACCEPTED"
 REVIEW_REQUIRED = "REVIEW_REQUIRED"
@@ -38,6 +38,10 @@ class ValidationConfig:
     max_dark_pixel_ratio: float = 0.85
     min_sharpness: float = 10.0
     max_cam_area_ratio: float = 0.60
+    # Classes pour lesquelles une attention diffuse est NORMALE : sans tumeur, rien de localisé à regarder.
+    # Décision prise sur le groupe validation (scripts/evaluate_pipeline.py) : ce contrôle y envoyait en relecture
+    # 60 « notumor » correctement classés et n'interceptait aucune erreur.
+    cam_area_exempt_classes: tuple = ("notumor",)
     # --- cohérence
     score_sum_tolerance: float = 0.01
     expected_model_id: str | None = None
@@ -159,6 +163,9 @@ def _run(prediction, preprocess_summary, explanation, cfg, previous_steps_verifi
             add("explanation_consistency", FAIL, "L'explication porte sur une autre classe que la prédiction.")
         elif summary.get("empty"):
             add("explanation_consistency", REVIEW, "La carte de chaleur est vide : l'explication n'est pas exploitable.")
+        elif prediction["predicted_class"] in cfg.cam_area_exempt_classes:
+            add("explanation_consistency", PASS,
+                "Explication cohérente avec la prédiction (attention diffuse attendue sans tumeur : zone non contrôlée).")
         elif summary.get("high_activation_area_ratio", 0.0) > cfg.max_cam_area_ratio:
             add("explanation_consistency", REVIEW,
                 f"Attention du modèle très diffuse ({summary['high_activation_area_ratio']:.0%} de l'image).")
