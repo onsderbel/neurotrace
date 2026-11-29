@@ -5,7 +5,7 @@ Détection de tumeurs cérébrales par IA + traçabilité et intégrité via Hyp
 | Dossier | Contenu | Responsable |
 |---|---|---|
 | `ai/` | Entraînement, prétraitement, validation, Grad-CAM | B |
-| agents et orchestrateur | `Orchestrator.run(case_id, png_bytes)` (emplacement : à compléter par B) | B |
+| `orchestrator/` | Agents (prétraitement, IA + Grad-CAM, validation, traçabilité) et orchestrateur | B |
 | `blockchain/` | Réseau Fabric, chaincode, gateway HTTP | A |
 | `backend/` | API FastAPI : upload, `case_id`, conversion PNG, résultat, historique, vérification | A |
 | `traceability/` | SHA-256, stockage hors chaîne, enregistrement des artefacts, vérification d'intégrité | A |
@@ -30,64 +30,96 @@ Chaîne de provenance enregistrée sur Fabric (chaque artefact référence le pr
 | `EXPLANATION` | `gradcam.png` | `ART_CASE_001_explanation` |
 | `FINAL_RESULT` | `final_result.json` | `ART_CASE_001_final` |
 
+En cas d'arrêt précoce (image inutilisable, par exemple une image uniforme), la chaîne est plus courte : `ORIGINAL_IMAGE` puis `FINAL_RESULT`, avec un parent explicite.
+
 ## État d'avancement
 
-### Partie A (blockchain, traçabilité, API) : terminée, testée
+**Partie A (blockchain, traçabilité, API) : terminée, testée de bout en bout sur Fabric.**
+Chaincode (Org1 écrit, Org2 lit seulement), gateway HTTP protégé par clé API, `ArtifactRecorder`, `verify_case`, scénario de fraude, API FastAPI.
 
-- Réseau Hyperledger Fabric de test (`mychannel`, 2 organisations) et chaincode `neurotrace` : enregistrement sans écrasement, historique d'un cas, vérification d'un hash, Org1 écrit et Org2 lit seulement (`bash blockchain/scripts/test_chaincode.sh` : 11 OK).
-- Gateway HTTP Node.js (`127.0.0.1:3000`, clé API) et client Python `BlockchainClient`.
-- `ArtifactRecorder` : un seul appel par étape (rangement hors chaîne, SHA-256, enregistrement sur Fabric), rejouable sans risque après une panne.
-- `verify_case` et scénario de fraude (`python scripts/fraud_demo.py`) : `INTEGRITY_VERIFIED`, puis `MODIFICATION_DETECTED`, puis `INTEGRITY_VERIFIED`.
-- API FastAPI (`backend/`) : upload, génération du `case_id`, conversion PNG, résultat, historique, vérification.
-- Tests : `python -m pytest backend traceability -q`.
-- Orchestrateur **simulé** (`backend/pipeline.py`) en attendant celui de B, avec la même interface.
+**Partie B (IA, agents, orchestrateur) : intégrée** (PR #6). L'API appelle l'orchestrateur réel avec le modèle `resnet18_brain_mri`.
 
-### Partie B (IA, agents, orchestrateur) : à compléter par B
+**Interface web : à réaliser par B** (`frontend/`). Voir « Pour l'interface web » ci-dessous.
 
-- À brancher : `Orchestrator.run(case_id, png_bytes)`, voir « Brancher l'orchestrateur » ci-dessous.
+## Installation
 
-## Brancher l'orchestrateur (pour B)
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    (cd blockchain/gateway && npm install)
+    openssl rand -hex 16 > ~/.neurotrace_key && chmod 600 ~/.neurotrace_key
 
-L'API appelle `orchestrator.run(case_id, png_bytes) -> dict`. `png_bytes` est l'image déjà convertie en PNG, `case_id` est de la forme `CASE_001`. Pour enregistrer chaque étape :
-
-```python
-from traceability.recorder import ArtifactRecorder
-from traceability.blockchain_client import BlockchainClient
-from traceability.fake_client import FakeBlockchainClient   # développement sans Fabric
-from traceability.verify import verify_case
-
-rec = ArtifactRecorder(BlockchainClient())    # ou ArtifactRecorder(FakeBlockchainClient())
-rec.record(case_id, "PREDICTION", prediction_bytes, model_version="1.0.0")
-verify_case(case_id)                          # INTEGRITY_VERIFIED ou MODIFICATION_DETECTED
-```
-
-- Le parent de chaque artefact est celui de la chaîne ci-dessus. Pour un arrêt précoce (image invalide, rejet), passer un `parent_artifact_id` explicite à `FINAL_RESULT`, sinon le chaincode refuse le parent par défaut.
-- `record` est idempotent : rappeler avec les mêmes octets ne crée pas de doublon. Il lève `BlockchainError` si Fabric est indisponible.
-- Le chaincode pose lui-même le `timestamp` : ne pas s'y fier côté appelant.
-- Un seul point à modifier côté API : `build_orchestrator()` dans `backend/pipeline.py`. Elle est appelée une seule fois au démarrage, c'est donc aussi là que se charge le modèle (`load_model()`).
-
-## API
-
-Lancement, depuis la racine du dépôt :
-
-    python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-
-Variable `NEUROTRACE_SIM=1` : mode sans Fabric (client en mémoire, stockage temporaire). Sinon : réseau Fabric et gateway lancés, voir `blockchain/README.md`.
-
-| Méthode | Route | Rôle |
-|---|---|---|
-| POST | `/cases` | Upload d'une image (champ `file`), génération du `case_id`, conversion PNG, pipeline |
-| GET | `/cases/{id}` | Résultat du cas (`final_result.json`) |
-| GET | `/cases/{id}/history` | Historique blockchain du cas |
-| POST | `/cases/{id}/verify` | Vérifie l'intégrité de tous les fichiers du cas |
-
-Documentation interactive : `http://127.0.0.1:8000/docs`.
+Le modèle `neurotrace_model.pt` n'est pas dans Git (règle ci-dessous) : il est transmis à part et se place dans `ai/models/neurotrace_model.pt`. Sans lui, l'API refuse de démarrer avec un message explicite.
 
 ## Démarrage
 
-- `bash scripts/check_env.sh` : vérifie l'environnement
-- Lire `docs/CONTRAT_DONNEES.md` avant de coder un module
-- Partie blockchain, gateway et tests : `blockchain/README.md`
+1. Réseau Fabric, chaincode et tests du chaincode (attendu : `11 OK, 0 KO`) :
+
+        bash blockchain/scripts/reset_all.sh
+
+2. Gateway, dans un terminal à part (à relancer après chaque `reset_all.sh`) :
+
+        cd blockchain/gateway
+        export GATEWAY_API_KEY="$(cat ~/.neurotrace_key)"
+        node server.js
+
+3. API, dans un autre terminal, depuis la racine du dépôt :
+
+        source .venv/bin/activate
+        export GATEWAY_API_KEY="$(cat ~/.neurotrace_key)"
+        python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+Variables d'environnement :
+
+| Variable | Rôle |
+|---|---|
+| `GATEWAY_API_KEY` | Clé partagée entre le gateway et le client Python (obligatoire si le gateway la définit) |
+| `NEUROTRACE_ORCHESTRATOR=stub` | Orchestrateur simulé, sans modèle (données synthétiques `simulated: true`) |
+| `NEUROTRACE_SIM=1` | Mode sans Fabric : client en mémoire, stockage temporaire |
+| `NEUROTRACE_MODEL` | Chemin du modèle (par défaut `ai/models/neurotrace_model.pt`) |
+| `NEUROTRACE_CORS_ORIGINS` | Origines autorisées pour l'interface web, séparées par des virgules (désactivé par défaut) |
+
+## API
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| POST | `/cases` | Upload d'une image JPEG ou PNG (champ `file`, 10 Mo maximum), génération du `case_id`, conversion PNG, pipeline complet |
+| GET | `/cases/{id}` | Résultat du cas (`final_result.json`) |
+| GET | `/cases/{id}/history` | Historique blockchain du cas, dans l'ordre de la chaîne |
+| POST | `/cases/{id}/verify` | Recalcule le SHA-256 de chaque fichier du cas et le compare à la blockchain |
+| GET | `/health` | État de l'API |
+
+Documentation interactive : `http://127.0.0.1:8000/docs`.
+
+## Pour l'interface web (B)
+
+**Durée.** `POST /cases` est synchrone : environ 2 secondes par bloc Fabric, soit une quinzaine de secondes pour un cas complet à 7 artefacts, et environ 4 secondes pour un arrêt précoce. L'interface doit afficher une progression et ne pas fixer de délai court.
+
+**Réponse de `POST /cases` et de `GET /cases/{id}`** : `{"case_id": "CASE_001", "result": {...}}`. Champs de `result` : `status` (`ACCEPTED`, `REVIEW_REQUIRED`, `REJECTED`, `ERROR`), `status_label` (libellé français), `predicted_class`, `confidence`, `class_scores`, `model_id`, `model_version`, `reasons`, `stopped_at`, `error`, `explanation`, `journal` (actions des agents), `disclaimer`. En arrêt précoce, `predicted_class` et `confidence` valent `null`.
+
+**Erreurs** (`detail` est un texte, sauf pour le 502 en cours de pipeline qui renvoie `{"case_id", "error"}`) :
+
+| Code | Cause |
+|---|---|
+| 400 | Fichier illisible, ou format autre que JPEG et PNG |
+| 413 | Fichier de plus de 10 Mo |
+| 422 | Identifiant de cas mal formé (attendu `CASE_` suivi de 3 chiffres ou plus) |
+| 404 | Cas ou historique inconnu |
+| 502 | Blockchain indisponible ou enregistrement interrompu |
+
+**Vérification d'intégrité.** `POST /cases/{id}/verify` renvoie `status` (`INTEGRITY_VERIFIED` ou `MODIFICATION_DETECTED`) et la liste des artefacts avec `expected_sha256`, `actual_sha256` et `reason` (`HASH_MISMATCH` ou `FILE_MISSING`).
+
+**CORS.** Si l'interface n'est pas servie par l'API, lancer celle-ci avec l'origine de l'interface, par exemple :
+
+    NEUROTRACE_CORS_ORIGINS=http://localhost:5173 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+## Tests et démonstrations
+
+    python -m pytest backend traceability -q      # gateway et clé API nécessaires pour ne rien ignorer
+    python scripts/simulate_pipeline.py --real    # cas simulé sur Fabric
+    python scripts/fraud_demo.py                  # scénario de fraude
+
+Démonstration de fraude à travers l'API : après un `POST /cases`, ajouter un octet à `storage/cases/CASE_001/prediction.json`, puis `POST /cases/CASE_001/verify` répond `MODIFICATION_DETECTED` et désigne `PREDICTION`. La partie blockchain est détaillée dans `blockchain/README.md`.
 
 ## Règles Git
 

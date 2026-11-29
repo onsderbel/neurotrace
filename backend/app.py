@@ -1,8 +1,10 @@
 """API FastAPI NeuroTrace : upload, résultat, historique blockchain, vérification d'intégrité."""
 import io
 import json
+import os
 
 from fastapi import FastAPI, File, HTTPException, Path, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
 
 from traceability.blockchain_client import BlockchainClient, BlockchainError
@@ -28,7 +30,9 @@ def to_png(data: bytes) -> bytes:
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG")
         return buf.getvalue()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as e:
+    except UnidentifiedImageError as e:
+        raise ValueError("Image invalide : fichier non reconnu (JPEG ou PNG attendu)") from e
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise ValueError(f"Image invalide : {e}") from e
 
 
@@ -37,6 +41,11 @@ def create_app(client=None, storage=None, orchestrator=None) -> FastAPI:
     storage = storage or CaseStorage()
     orchestrator = orchestrator or build_orchestrator(ArtifactRecorder(client, storage))
     app = FastAPI(title="NeuroTrace API")
+
+    # Interface web servie depuis une autre origine (ex. http://localhost:5173) : autoriser cette origine
+    origins = [o.strip() for o in os.environ.get("NEUROTRACE_CORS_ORIGINS", "").split(",") if o.strip()]
+    if origins:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 
     @app.get("/health")
     def health():
