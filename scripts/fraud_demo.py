@@ -29,9 +29,9 @@ def fake_content(case_id, filename):
         return b"\x89PNG\r\n\x1a\n" + f"DEMO-SYNTHETIC {filename} {case_id}".encode()
     docs = {
         "prediction.json": {"case_id": case_id, "predicted_class": "glioma", "confidence": 0.92,
-                            "model_id": "mobilenetv2_brain_mri", "model_version": "1.0.0"},
-        "validation.json": {"case_id": case_id, "status": "ACCEPTED", "reasons": ["confidence >= 0.90"]},
-        "final_result.json": {"case_id": case_id, "predicted_class": "glioma", "status": "ACCEPTED"},
+                            "model_id": "resnet18_brain_mri", "model_version": "1.0.0"},
+        "validation.json": {"case_id": case_id, "status": "REVIEW_REQUIRED", "reasons": ["0.60 <= confidence < 0.99"]},
+        "final_result.json": {"case_id": case_id, "predicted_class": "glioma", "status": "REVIEW_REQUIRED"},
     }
     return json.dumps(docs[filename], indent=2).encode()
 

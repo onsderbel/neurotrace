@@ -49,12 +49,12 @@ def main():
                          "quality": {"sharpness": 0.81, "contrast": 0.64}}), None),
         ("PREDICTION", js({"case_id": case_id, "predicted_class": "glioma",
                            "class_scores": {"glioma": 0.92, "meningioma": 0.04, "pituitary": 0.03, "notumor": 0.01},
-                           "confidence": 0.92, "model_id": "mobilenetv2_brain_mri",
+                           "confidence": 0.92, "model_id": "resnet18_brain_mri",
                            "model_version": MODEL_VERSION}), MODEL_VERSION),
-        ("VALIDATION", js({"case_id": case_id, "status": "ACCEPTED",
-                           "reasons": ["confidence >= 0.90", "image quality OK"]}), MODEL_VERSION),
+        ("VALIDATION", js({"case_id": case_id, "status": "REVIEW_REQUIRED",
+                           "reasons": ["0.60 <= confidence < 0.99", "image quality OK"]}), MODEL_VERSION),
         ("EXPLANATION", png("gradcam", case_id), MODEL_VERSION),
-        ("FINAL_RESULT", js({"case_id": case_id, "predicted_class": "glioma", "status": "ACCEPTED"}), MODEL_VERSION),
+        ("FINAL_RESULT", js({"case_id": case_id, "predicted_class": "glioma", "status": "REVIEW_REQUIRED"}), MODEL_VERSION),
     ]
     try:
         for art_type, data, model_version in steps:

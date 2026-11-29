@@ -22,6 +22,8 @@ def to_png(data: bytes) -> bytes:
     """Convertit l'image téléversée en PNG RGB (le contrat impose original.png)."""
     try:
         img = Image.open(io.BytesIO(data))
+        if img.format not in ("JPEG", "PNG"):
+            raise ValueError(f"format {img.format} non accepté (JPEG ou PNG uniquement)")
         img.load()                       # décodage complet : détecte les fichiers tronqués
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG")
