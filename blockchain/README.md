@@ -45,7 +45,7 @@ La clé API reste dans votre dossier personnel : ne la mettez jamais dans Git.
         export GATEWAY_API_KEY="$(cat ~/.neurotrace_key)"
 
 ## Tests et démonstrations
-    python -m pytest traceability -q               # attendu : 31 passed (gateway lancé)
+    python -m pytest backend traceability -q               # attendu : 41 passed avec le gateway lancé (40 passed, 1 skipped sans)
     python scripts/simulate_pipeline.py            # cas simulé, client en mémoire
     python scripts/simulate_pipeline.py --real     # cas simulé sur le vrai Fabric
     python scripts/fraud_demo.py                   # scénario de fraude
@@ -74,3 +74,6 @@ Le backend s'exécute depuis la racine du dépôt pour que `traceability` soit i
 - `401 : Clé API manquante ou invalide` : `GATEWAY_API_KEY` n'est pas exportée dans ce terminal.
 - `Service blockchain injoignable` : le gateway ou le réseau Fabric est éteint.
 - `Aucun artefact enregistré pour CASE_...` après un `reset_all.sh` : le registre a été vidé ; supprimer les anciens dossiers `storage/cases/CASE_*`.
+
+## API FastAPI (dossier `backend/`)
+Voir le README à la racine : routes, lancement et branchement de l'orchestrateur.

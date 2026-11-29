@@ -32,7 +32,8 @@ def test_chaine_complete(env):
 
 def test_identifiants_selon_le_contrat():
     assert artifact_id_for(CASE, "PREDICTION") == "ART_CASE_001_prediction"
-    assert default_parent(CASE, "PREDICTION") == "ART_CASE_001_preprocessed"
+    assert default_parent(CASE, "FEATURES") == "ART_CASE_001_preprocessed"
+    assert default_parent(CASE, "PREDICTION") == "ART_CASE_001_features"
     assert default_parent(CASE, "ORIGINAL_IMAGE") is None
 
 
@@ -96,3 +97,11 @@ def test_fake_refuse_ecrasement():
     c.register_artifact(art)
     with pytest.raises(BlockchainError, match="déjà enregistré"):
         c.register_artifact(art)
+def test_arret_precoce_parent_explicite(env):
+    client, _, rec = env
+    rec.record(CASE, "ORIGINAL_IMAGE", b"img")
+    rec.record(CASE, "PREPROCESSED_IMAGE", b"pre")
+    with pytest.raises(BlockchainError, match="introuvable"):
+        rec.record(CASE, "FINAL_RESULT", b"rejet")        # le parent par défaut (explanation) n'existe pas
+    art = rec.record(CASE, "FINAL_RESULT", b"rejet", parent_artifact_id="ART_CASE_001_preprocessed")
+    assert art["parent_artifact_id"] == "ART_CASE_001_preprocessed"

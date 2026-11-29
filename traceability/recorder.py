@@ -6,10 +6,11 @@ from .hashing import sha256_file
 from .storage import CaseStorage
 
 # (type d'artefact, suffixe de l'artifact_id, fichier) dans l'ordre de la chaîne de provenance
-# du contrat de données (FEATURES n'y figure pas)
+# du contrat de données (FEATURES ajouté à la demande d'Ons)
 CHAIN = [
     ("ORIGINAL_IMAGE", "original", "original.png"),
     ("PREPROCESSED_IMAGE", "preprocessed", "preprocessed.png"),
+    ("FEATURES", "features", "features.json"),
     ("PREDICTION", "prediction", "prediction.json"),
     ("VALIDATION", "validation", "validation.json"),
     ("EXPLANATION", "explanation", "gradcam.png"),

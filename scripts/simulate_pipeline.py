@@ -43,6 +43,10 @@ def main():
     steps = [
         ("ORIGINAL_IMAGE", png("original", case_id), None),
         ("PREPROCESSED_IMAGE", png("preprocessed", case_id), None),
+        ("FEATURES", js({"case_id": case_id, "simulated": True,
+                         "operations": [{"name": "resize", "params": {"size": [224, 224]}},
+                                        {"name": "normalize", "params": {"mean": 0.5, "std": 0.25}}],
+                         "quality": {"sharpness": 0.81, "contrast": 0.64}}), None),
         ("PREDICTION", js({"case_id": case_id, "predicted_class": "glioma",
                            "class_scores": {"glioma": 0.92, "meningioma": 0.04, "pituitary": 0.03, "notumor": 0.01},
                            "confidence": 0.92, "model_id": "mobilenetv2_brain_mri",
