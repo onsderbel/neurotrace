@@ -13,14 +13,14 @@ Le notaire ne garde pas les documents (les images restent hors chaîne), il gard
 ### Images (dossier `samples/demo/`, ignoré par Git)
 
 Extraites de `archive.zip` (dataset Kaggle `masoudnickparvar/brain-tumor-mri-dataset`, dossier `Testing/`).
-Résultats **vérifiés sur le PC le 29/11/2026** avec le modèle 1.0.0 :
+Résultats **vérifiés sur le PC le 29/11/2026** avec le modèle 1.0.0 et le validateur 1.1.0 :
 
 | Fichier | Rôle dans la démo | Résultat |
 |---|---|---|
 | `Te-gl_10.jpg` | cas accepté | gliome, confiance 1,0000 → **Accepté** |
 | `Te-gl_1.jpg` | cas « Révision requise » | gliome, 0,8289 → **Révision requise** |
 | `Te-gl_170.jpg` | (optionnel) erreur du modèle interceptée | « notumor », 0,4749 → **Rejeté** (c'est en réalité un gliome) |
-| `Te-no_1.jpg` | (optionnel) question piège | « notumor », 1,0000 → **Révision requise** : attention Grad-CAM diffuse (80 % de l'image) |
+| `Te-no_1.jpg` | (optionnel) cas « pas de tumeur » | « notumor », 1,0000 → **Accepté** (validateur 1.1.0) |
 | `uniforme.png` | image invalide | **Rejeté**, arrêt avant l'IA |
 
 Pour les récupérer à nouveau (archive dans les Téléchargements Windows) :
@@ -129,7 +129,7 @@ Un seul caractère changé donne une empreinte complètement différente. »
 **Faire** : analyser `Te-gl_170.jpg` → **Rejeté**, « Pas de tumeur » à 47 %.
 
 **Dire honnêtement** : « C'est en réalité un gliome : le modèle se trompe, mais il est peu sûr de lui, et la validation
-rejette le résultat. Elle ne rattrape pas tout : sur 1600 images de test, 10 erreurs très sûres d'elles ont été acceptées. »
+rejette le résultat. Elle ne rattrape pas tout : sur 1600 images de test, 88 % des erreurs sont interceptées, mais 10 erreurs très sûres d'elles ont été acceptées. »
 
 ## 6. Sous le capot (1 min)
 
@@ -149,7 +149,7 @@ on ne peut pas le réécrire sans que la vérification le voie. »
 | Quelle précision ? | 94,75 % sur 1600 images de test jamais vues ; gliome moins bien reconnu (rappel 0,82). |
 | D'où vient l'horodatage ? | De la transaction Fabric, identique sur tous les pairs ; il est proposé par le client, ce n'est pas une horloge certifiée. |
 | Pourquoi un orchestrateur sans IA générative ? | Des règles explicites, qu'on peut auditer ligne par ligne ; un LLM n'apporterait rien ici. |
-| Pourquoi `Te-no_1.jpg` (100 % « pas de tumeur ») part en révision ? | Le contrôle Grad-CAM (seuil provisoire 60 %) signale une attention diffuse. Sans tumeur, le modèle n'a rien de précis à regarder : cette règle est mal adaptée à la classe `notumor`, c'est une limite à calibrer. |
+| Les seuils ont-ils été ajustés ? | Oui, sur le groupe validation seulement. Exemple : le contrôle « attention Grad-CAM trop diffuse » envoyait en relecture 60 « pas de tumeur » bien classés sans intercepter aucune erreur ; depuis la version 1.1.0, il ne s'applique plus à cette classe. Sur le test : 86,5 % acceptés, précision 99,28 %, 88 % des erreurs interceptées. |
 | Limite principale du dataset ? | Les images « pas de tumeur » viennent d'une autre source : le modèle peut apprendre le style plutôt que la tumeur. |
 
 ## Plan B

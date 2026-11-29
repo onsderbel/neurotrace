@@ -109,7 +109,7 @@ Modes sans Fabric (développement, ou plan B) :
 La clé est nécessaire quand le gateway est lancé : le test d'intégration l'appelle vraiment, et sans clé le gateway
 répond `401` (ce test échoue alors, c'est la protection qui fonctionne). Gateway arrêté : ce test est sauté.
 
-- `ai/`, `traceability/`, `backend/`, `orchestrator/` : 139 tests (le test du vrai gateway est sauté si le gateway n'est pas lancé ;
+- `ai/`, `traceability/`, `backend/`, `orchestrator/` : 140 tests (le test du vrai gateway est sauté si le gateway n'est pas lancé ;
   le test du vrai modèle est sauté si `neurotrace_model.pt` est absent).
 - Chaincode sur le réseau Fabric : `bash blockchain/scripts/test_chaincode.sh` (lancé par `reset_all.sh`).
 - Démonstration de fraude en ligne de commande (gateway lancé) : `python scripts/fraud_demo.py`.
@@ -127,8 +127,11 @@ image invalide, fraude détectée).
 - Modèle : ResNet18 pré-entraîné (transfer learning), 4 classes (`glioma`, `meningioma`, `notumor`, `pituitary`),
   dataset Kaggle *Brain Tumor MRI*. Sur 1600 images de test : **accuracy 94,75 %**, F1 macro 0,946 ;
   le gliome est le moins bien reconnu (rappel 0,82).
-- Validation : acceptation automatique si confiance ≥ 0,99 (≥ 0,999 pour « pas de tumeur »), révision entre 0,60 et
-  ces seuils, rejet en dessous. Sur le test : 86,6 % des cas acceptés, précision des cas acceptés 99,3 % (chiffres indicatifs).
+- Système complet (prétraitement + IA + Grad-CAM + validation 1.1.0), mesuré par `scripts/evaluate_pipeline.py`
+  (détail image par image : `ai/results/pipeline_evaluation.csv`). Sur les 1600 images de test : **86,5 % acceptés**
+  automatiquement avec une **précision de 99,28 %** (10 erreurs acceptées), 12,4 % en révision, 1,1 % rejetés ;
+  **88 % des erreurs du modèle sont interceptées** (74 sur 84). Règles choisies sur le groupe validation (840 images) ;
+  la règle renforcée « pas de tumeur » a été décidée après avoir vu des statistiques du test : chiffres indicatifs.
 - La blockchain prouve l'**intégrité** des fichiers, pas l'exactitude médicale du résultat.
 - Grad-CAM est une aide visuelle floue (grille 7×7), pas une segmentation.
 - Les images « pas de tumeur » du dataset viennent d'une autre source : le modèle peut apprendre le style de l'image.

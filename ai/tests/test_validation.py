@@ -112,6 +112,17 @@ def test_carte_vide_ou_diffuse_declenche_la_relecture():
     assert validate(pred(), pre(), expl(area=0.8))["status"] == REVIEW_REQUIRED
 
 
+def test_attention_diffuse_normale_sans_tumeur():
+    # Décision v1.1.0 : pour « notumor », une carte diffuse ne déclenche plus de relecture
+    r = validate(pred("notumor", 0.9999), pre(), expl("notumor", area=0.8))
+    assert r["status"] == ACCEPTED and check(r, "explanation_consistency")["result"] == "PASS"
+    # mais une carte vide ou une explication d'une autre classe restent signalées
+    assert validate(pred("notumor", 0.9999), pre(), expl("notumor", empty=True))["status"] == REVIEW_REQUIRED
+    assert validate(pred("notumor", 0.9999), pre(), expl("glioma", area=0.8))["status"] == REJECTED
+    # et les classes tumorales restent contrôlées
+    assert validate(pred("glioma", 0.9999), pre(), expl("glioma", area=0.8))["status"] == REVIEW_REQUIRED
+
+
 def test_elements_optionnels_absents_sont_ignores_et_signales():
     r = validate(pred(conf=0.9994))
     assert r["status"] == ACCEPTED

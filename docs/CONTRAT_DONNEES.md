@@ -64,7 +64,7 @@ Ne lève jamais d'exception : une erreur interne donne `REJECTED`. Exemple réel
   ],
   "model_id": "resnet18_brain_mri",
   "model_version": "1.0.0",
-  "validator_version": "1.0.0",
+  "validator_version": "1.1.0",
   "thresholds": {
     "accept_threshold": 0.99,
     "reject_threshold": 0.6,
@@ -73,6 +73,7 @@ Ne lève jamais d'exception : une erreur interne donne `REJECTED`. Exemple réel
     "max_dark_pixel_ratio": 0.85,
     "min_sharpness": 10.0,
     "max_cam_area_ratio": 0.6,
+    "cam_area_exempt_classes": ["notumor"],
     "score_sum_tolerance": 0.01,
     "expected_model_id": null,
     "expected_model_version": null
@@ -95,6 +96,9 @@ Seuils de confiance (choisis sur le groupe validation, avec `ai/results/predicti
 Le seuil plus strict pour `notumor` vient du fait qu'un faux « pas de tumeur » est plus grave qu'un faux « tumeur ».
 Les seuils de qualité d'image et de zone Grad-CAM (`min_contrast_std`, `max_dark_pixel_ratio`, `min_sharpness`, `max_cam_area_ratio`)
 sont **provisoires** : ils ne déclenchent qu'une relecture, jamais un rejet.
+Depuis la version 1.1.0 du validateur, le contrôle de zone Grad-CAM (`max_cam_area_ratio`) ne s'applique pas aux prédictions
+`notumor` (`cam_area_exempt_classes`) : sans tumeur, une attention diffuse est normale. Décision prise sur le groupe validation
+(`scripts/evaluate_pipeline.py`) : ce contrôle y envoyait en relecture 60 « notumor » bien classés et n'interceptait aucune erreur.
 Le champ `thresholds` est recopié dans chaque résultat pour savoir, plus tard, avec quelles règles un cas a été jugé.
 
 ## 3. Résultat final (`final_result.json`, produit par l'orchestrateur)
