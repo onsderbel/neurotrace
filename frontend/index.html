@@ -3,207 +3,424 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NeuroTrace</title>
+<title>NeuroTrace — Analyse IRM traçable</title>
 <!--
   Interface web de NeuroTrace (section 7 du sujet).
-  HTML + CSS + JavaScript simples : pas de framework, pas de compilation, pas de fichier externe.
+  HTML + CSS + JavaScript simples : pas de framework, pas de compilation, aucun fichier externe
+  (fonctionne hors ligne le jour de la démonstration).
 
-  La page ne fait qu'appeler l'API FastAPI (même adresse que la page, donc pas de problème CORS) :
+  La page appelle uniquement l'API FastAPI, servie à la même adresse (donc pas de problème CORS) :
+    GET  /health                  le serveur répond-il ?
     POST /cases                   envoyer une IRM : l'API crée le case_id et lance l'orchestrateur
     GET  /cases/{id}              résultat final (final_result.json)
+    GET  /cases/{id}/files/{nom}  images et fichiers JSON du cas
     GET  /cases/{id}/history      artefacts enregistrés sur la blockchain
     POST /cases/{id}/verify       recalcule les SHA-256 et les compare à la blockchain
-    GET  /cases/{id}/files/{nom}  images du cas (route de lecture ajoutée pour l'interface)
 
   Aucun bouton ne modifie un fichier : pour la démonstration de fraude, on modifie un fichier à la main.
-  Sécurité : les données reçues sont toujours insérées avec textContent (jamais innerHTML).
+  Sécurité : les données reçues du serveur sont toujours insérées avec textContent (jamais innerHTML).
+  Seules les icônes, écrites ci-dessous dans le code, sont insérées avec innerHTML.
 -->
 <style>
   :root {
-    --bg: #f4f6f9; --card: #fff; --text: #1c2430; --muted: #5d6b7c; --line: #dde3ea; --blue: #2457c5;
-    --green: #1f8a4c; --green-bg: #e6f4ec; --orange: #c9770a; --orange-bg: #fdf1df;
-    --red: #c0392b; --red-bg: #fdecea; --grey: #6c757d;
+    --bg: #f3f5f9; --surface: #ffffff; --text: #0f172a; --text-2: #475569; --text-3: #94a3b8;
+    --line: #e2e8f0; --line-2: #eef2f7;
+    --brand: #4f46e5; --brand-2: #0ea5e9; --brand-soft: #eef2ff;
+    --green: #16a34a; --green-soft: #dcfce7; --amber: #d97706; --amber-soft: #fef3c7;
+    --red: #dc2626; --red-soft: #fee2e2; --grey: #64748b; --grey-soft: #f1f5f9;
+    --radius: 14px; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+    --mono: ui-monospace, "Cascadia Code", Consolas, "SF Mono", monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--text); }
-
-  /* Bandeau permanent : « sticky » le garde en haut de l'écran même quand on fait défiler la page */
-  #disclaimer { position: sticky; top: 0; z-index: 10; background: #b3261e; color: #fff; text-align: center;
-                padding: 8px 16px; font-weight: 700; letter-spacing: .3px; }
-
-  header { background: #14213d; color: #fff; padding: 14px 24px; }
-  header h1 { margin: 0; font-size: 22px; }
-  header p { margin: 2px 0 0; color: #c9d3e3; font-size: 13px; }
-  main { max-width: 1150px; margin: 0 auto; padding: 20px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
-  h2 { font-size: 17px; margin: 0 0 12px; }
-  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
-  button { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-size: 14px; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: wait; }
-  button.secondary { background: #fff; color: var(--blue); border: 1px solid var(--blue); }
-  input[type=text] { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; width: 140px; }
-  .muted { color: var(--muted); font-size: 13px; }
+  html, body { margin: 0; }
+  body { font: 14px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; background: var(--bg); color: var(--text);
+         -webkit-font-smoothing: antialiased; }
+  svg.icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .hidden { display: none !important; }
-  code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
 
-  #message { padding: 10px 14px; border-radius: 8px; margin-bottom: 18px; }
-  #message.info { background: #e8efff; }
-  #message.error { background: var(--red-bg); color: var(--red); }
-  #case-created { font-size: 18px; margin-top: 10px; }
-  #case-created strong { font-family: ui-monospace, Consolas, monospace; }
+  /* ---------- barre du haut + bandeau permanent ---------- */
+  .appbar { display: flex; align-items: center; gap: 14px; padding: 12px 28px; background: #0b1120; color: #fff; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+          background: linear-gradient(135deg, var(--brand), var(--brand-2)); box-shadow: 0 4px 14px rgba(79,70,229,.45); }
+  .logo svg { width: 20px; height: 20px; stroke: #fff; }
+  .appbar h1 { margin: 0; font-size: 17px; letter-spacing: .2px; }
+  .appbar .sub { color: #94a3b8; font-size: 12px; }
+  .appbar .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 12px;
+          background: rgba(255,255,255,.08); color: #cbd5e1; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .dot.on { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.25); }
+  .dot.off { background: var(--red); }
 
-  /* Statut : vert Accepté, orange Révision requise, rouge Rejeté (gris : erreur technique) */
-  .status { display: inline-block; padding: 6px 16px; border-radius: 999px; color: #fff; font-size: 18px; font-weight: 700; }
-  .status.ACCEPTED { background: var(--green); }
-  .status.REVIEW_REQUIRED { background: var(--orange); }
-  .status.REJECTED { background: var(--red); }
-  .status.ERROR { background: var(--grey); }
-  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 14px 0; font-size: 16px; }
-  .facts dt { color: var(--muted); }
-  .facts dd { margin: 0; font-weight: 600; }
-  ul { margin: 6px 0; padding-left: 20px; }
+  /* Bandeau permanent : sticky = reste visible en haut de l'écran quand on fait défiler */
+  #disclaimer { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 8px;
+                padding: 7px 16px; background: #fff7ed; color: #9a3412; border-bottom: 1px solid #fed7aa; font-weight: 600; font-size: 13px; }
 
-  /* Image prétraitée et Grad-CAM côte à côte */
+  /* ---------- mise en page ---------- */
+  .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 22px; max-width: 1320px; margin: 0 auto; padding: 22px 28px 40px; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .card-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 0; }
+  .card-head h2 { margin: 0; font-size: 15px; }
+  .card-head .meta { color: var(--text-3); font-size: 12px; }
+  .card-body { padding: 14px 20px 18px; }
+  aside { display: flex; flex-direction: column; gap: 18px; }
+  main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .label { font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .6px; }
+
+  /* ---------- boutons et champs ---------- */
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; font-weight: 600;
+         background: var(--brand); color: #fff; transition: transform .05s, box-shadow .15s, background .15s; }
+  .btn:hover { background: #4338ca; box-shadow: 0 4px 14px rgba(79,70,229,.3); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { background: #c7d2fe; box-shadow: none; cursor: not-allowed; }
+  .btn.block { width: 100%; }
+  .btn.ghost { background: var(--surface); color: var(--brand); border: 1px solid #c7d2fe; }
+  .btn.ghost:hover { background: var(--brand-soft); box-shadow: none; }
+  .field { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; font-family: var(--mono); padding: 9px 12px; border: 1px solid var(--line);
+                     border-radius: 10px; background: #f8fafc; }
+  input[type=text]:focus { outline: 2px solid #c7d2fe; border-color: var(--brand); background: #fff; }
+
+  /* Zone de dépôt du fichier (le vrai champ fichier est caché, la zone entière est cliquable) */
+  .drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 14px; text-align: center; cursor: pointer;
+          border: 2px dashed #cbd5e1; border-radius: 12px; background: #f8fafc; color: var(--text-2); transition: .15s; }
+  .drop:hover, .drop.over { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+  .drop svg.icon { width: 28px; height: 28px; }
+  .drop strong { color: var(--text); }
+  .drop small { color: var(--text-3); }
+  .chosen { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+  .chosen img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: #000; }
+  .chosen span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  #case-created { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+                  background: var(--green-soft); color: #166534; font-size: 13px; }
+  #case-created strong { font-family: var(--mono); font-size: 14px; }
+
+  .recent { list-style: none; margin: 0; padding: 0; }
+  .recent li button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: none; text-align: left; border-radius: 8px; }
+  .recent li button:hover { background: var(--grey-soft); }
+  .recent .mono { flex: 1; font-size: 13px; color: var(--text); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge.ACCEPTED { background: var(--green-soft); color: #166534; }
+  .badge.REVIEW_REQUIRED { background: var(--amber-soft); color: #92400e; }
+  .badge.REJECTED { background: var(--red-soft); color: #991b1b; }
+  .badge.ERROR { background: var(--grey-soft); color: #334155; }
+  .empty-note { color: var(--text-3); font-size: 13px; }
+
+  /* ---------- message, état vide, chargement ---------- */
+  #message { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-radius: 12px; background: var(--red-soft); color: #991b1b; }
+  .welcome { padding: 48px 32px; text-align: center; }
+  .welcome h2 { font-size: 22px; margin: 14px 0 6px; }
+  .welcome p { color: var(--text-2); margin: 0 auto; max-width: 560px; }
+  .welcome .hero-icon { width: 64px; height: 64px; margin: 0 auto; border-radius: 18px; display: grid; place-items: center;
+                        background: linear-gradient(135deg, var(--brand), var(--brand-2)); }
+  .welcome .hero-icon svg { width: 32px; height: 32px; stroke: #fff; }
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 28px; text-align: left; }
+  @media (max-width: 700px) { .features { grid-template-columns: 1fr; } }
+  .feature { padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+  .feature b { display: block; margin-bottom: 3px; }
+  .feature span { color: var(--text-2); font-size: 13px; }
+  .loading { padding: 40px; text-align: center; }
+  .spinner { width: 46px; height: 46px; margin: 0 auto 16px; border-radius: 50%; border: 4px solid var(--brand-soft);
+             border-top-color: var(--brand); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading .steps { color: var(--text-2); margin-top: 6px; }
+  .loading .elapsed { font-family: var(--mono); color: var(--brand); font-size: 18px; margin-top: 10px; }
+
+  /* ---------- carte résultat ---------- */
+  .result { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 22px; align-items: center; padding: 22px 24px; }
+  @media (max-width: 700px) { .result { grid-template-columns: 1fr; } }
+  .status-icon { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; color: #fff; }
+  .status-icon svg.icon { width: 30px; height: 30px; stroke-width: 2.4; }
+  .bg-ACCEPTED { background: var(--green); } .bg-REVIEW_REQUIRED { background: var(--amber); }
+  .bg-REJECTED { background: var(--red); } .bg-ERROR { background: var(--grey); }
+  .fg-ACCEPTED { color: var(--green); } .fg-REVIEW_REQUIRED { color: var(--amber); }
+  .fg-REJECTED { color: var(--red); } .fg-ERROR { color: var(--grey); }
+  .status-text { font-size: 24px; font-weight: 800; line-height: 1.15; }
+  .result .case-line { color: var(--text-2); font-size: 13px; margin-top: 4px; }
+  .result .class-line { margin-top: 10px; font-size: 15px; }
+  .result .class-line b { font-size: 18px; }
+  /* Anneau de confiance : un cercle SVG dont on remplit une partie (stroke-dasharray) */
+  .ring { position: relative; width: 112px; height: 112px; }
+  .ring svg { width: 112px; height: 112px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 10; }
+  .ring .track { stroke: var(--line-2); }
+  .ring .value { stroke-linecap: round; transition: stroke-dasharray .6s ease; }
+  .ring .center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .ring .pct { font-size: 22px; font-weight: 800; line-height: 1; }
+  .ring .cap { font-size: 11px; color: var(--text-3); margin-top: 4px; }
+  .reasons { margin: 0; padding: 14px 24px 20px; border-top: 1px solid var(--line-2); list-style: none; }
+  .reasons li { display: flex; gap: 10px; padding: 4px 0; color: var(--text-2); }
+  .reasons li svg.icon { width: 16px; height: 16px; margin-top: 2px; color: var(--text-3); }
+
+  /* ---------- visionneuse d'images (sombre, comme une console d'imagerie) ---------- */
+  .viewer { background: #0b1120; border-color: #1e293b; color: #e2e8f0; }
+  .viewer .card-head h2 { color: #f1f5f9; }
+  .viewer .card-head .meta { color: #64748b; }
   .images { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  figure { margin: 0; }
-  figure img { width: 100%; max-width: 340px; aspect-ratio: 1; border-radius: 6px; border: 1px solid var(--line); background: #000; display: block; }
-  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .noimage { max-width: 340px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted);
-             font-size: 13px; text-align: center; padding: 14px 10px; }
+  @media (max-width: 700px) { .images { grid-template-columns: 1fr; } }
+  figure { margin: 0; position: relative; }
+  figure img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; background: #000; border: 1px solid #1e293b; }
+  figcaption { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+               background: rgba(15,23,42,.75); color: #e2e8f0; backdrop-filter: blur(4px); }
+  .noimage { aspect-ratio: 1; display: grid; place-items: center; border: 1px dashed #334155; border-radius: 12px; color: #64748b; font-size: 13px; text-align: center; padding: 12px; }
+  .viewer-note { display: flex; gap: 8px; margin: 14px 0 0; color: #94a3b8; font-size: 12px; }
 
-  /* Chaîne de provenance : 7 colonnes égales, une flèche dessinée avant chaque boîte sauf la première */
-  .chain { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 18px; }
-  @media (max-width: 900px) { .chain { grid-template-columns: repeat(2, minmax(0, 1fr)); } .artifact + .artifact::before { display: none; } }
-  .artifact { position: relative; border: 2px solid var(--line); border-radius: 8px; padding: 8px 9px; font-size: 12px;
-              background: #fff; overflow-wrap: anywhere; }
-  .artifact + .artifact::before { content: "→"; position: absolute; left: -16px; top: 40%; color: var(--muted); font-size: 15px; }
-  .artifact h3 { font-size: 13px; margin: 0 0 4px; }
-  .artifact .type { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
-  .artifact .field { color: var(--muted); }
-  .artifact.missing { background: #f7f8fa; color: var(--muted); border-style: dashed; }
-  .artifact.ok { border-color: var(--green); background: var(--green-bg); }
-  .artifact.ko { border-color: var(--red); background: var(--red-bg); }
+  /* ---------- blockchain : frise verticale ---------- */
+  .chain-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 20px 0; }
+  .chain-head h2 { margin: 0; font-size: 15px; }
+  .chain-head .spacer { flex: 1; }
+  .chain-intro { color: var(--text-2); font-size: 13px; padding: 6px 20px 0; margin: 0; }
+  #verify-result { margin: 14px 20px 0; padding: 14px 16px; border-radius: 12px; display: flex; gap: 12px; align-items: flex-start; }
+  #verify-result.ok { background: var(--green-soft); color: #166534; }
+  #verify-result.ko { background: var(--red-soft); color: #991b1b; }
+  #verify-result.pending { background: var(--brand-soft); color: #3730a3; }
+  #verify-result .title { font-size: 17px; font-weight: 800; }
+  #verify-result ul { margin: 6px 0 0; padding-left: 18px; }
+  .timeline { list-style: none; margin: 0; padding: 18px 20px 20px; }
+  .step { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; padding-bottom: 14px; }
+  .step:last-child { padding-bottom: 0; }
+  .step::before { content: ""; position: absolute; left: 16px; top: 34px; bottom: 0; width: 2px; background: var(--line); }
+  .step:last-child::before { display: none; }
+  .node { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px;
+          background: var(--brand-soft); color: var(--brand); border: 2px solid #c7d2fe; z-index: 1; }
+  .node svg.icon { width: 16px; height: 16px; stroke-width: 3; }
+  .step-body { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; transition: .2s; }
+  .step-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .step-title b { font-size: 14px; }
+  .type { font-family: var(--mono); font-size: 11px; color: var(--text-3); background: var(--grey-soft); padding: 1px 7px; border-radius: 6px; }
+  .step-title .time { margin-left: auto; color: var(--text-3); font-size: 12px; }
+  .kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; margin-top: 8px; }
+  @media (max-width: 800px) { .kv { grid-template-columns: 1fr; } }
+  .kv div { min-width: 0; }
+  .kv .label { display: block; }
+  .kv .mono { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .step.missing .node { background: var(--grey-soft); color: var(--text-3); border-color: var(--line); border-style: dashed; }
+  .step.missing .step-body { border-style: dashed; color: var(--text-3); background: #fafbfc; }
+  .step.ok .node { background: var(--green); border-color: var(--green); color: #fff; }
+  .step.ok .step-body { border-color: #86efac; }
+  .step.ko .node { background: var(--red); border-color: var(--red); color: #fff; }
+  .step.ko .step-body { border-color: #fca5a5; background: #fff5f5; }
 
-  #verify-result { margin-top: 14px; padding: 12px 16px; border-radius: 8px; font-size: 18px; font-weight: 700; }
-  #verify-result.ok { background: var(--green-bg); color: var(--green); }
-  #verify-result.ko { background: var(--red-bg); color: var(--red); }
-  #verify-result.pending { background: #e8efff; color: var(--text); font-weight: 400; font-size: 15px; }
-  #verify-result ul { font-size: 15px; font-weight: 400; color: var(--text); }
-
-  /* Détails techniques (repliés) */
-  details summary { cursor: pointer; font-weight: 700; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; }
-  .PASS, .OK { color: var(--green); font-weight: 600; }
-  .REVIEW, .STOPPED { color: var(--orange); font-weight: 600; }
-  .FAIL, .ERROR-text { color: var(--red); font-weight: 600; }
-  .SKIPPED { color: var(--muted); }
-  h4 { margin: 16px 0 4px; }
+  /* ---------- détails techniques : onglets ---------- */
+  .tabs { display: flex; gap: 4px; padding: 14px 20px 0; border-bottom: 1px solid var(--line); }
+  .tab { padding: 9px 14px; background: none; color: var(--text-2); font-weight: 600; border-radius: 8px 8px 0 0; border-bottom: 2px solid transparent; }
+  .tab.active { color: var(--brand); border-bottom-color: var(--brand); }
+  .panel { padding: 14px 20px 20px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+  th { color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .res { font-weight: 700; font-size: 12px; }
+  .res.PASS, .res.OK { color: var(--green); } .res.REVIEW, .res.STOPPED { color: var(--amber); }
+  .res.FAIL, .res.ERROR { color: var(--red); } .res.SKIPPED { color: var(--text-3); }
+  .bar { display: grid; grid-template-columns: 170px 1fr 70px; gap: 12px; align-items: center; padding: 6px 0; }
+  .bar .track { height: 10px; background: var(--line-2); border-radius: 999px; overflow: hidden; }
+  .bar .fill { height: 100%; background: linear-gradient(90deg, var(--brand), var(--brand-2)); border-radius: 999px; }
+  .bar .v { text-align: right; font-family: var(--mono); font-size: 12px; }
+  .details-toggle { width: 100%; display: flex; align-items: center; gap: 10px; padding: 16px 20px; background: none; text-align: left; }
+  .details-toggle h2 { margin: 0; font-size: 15px; }
+  .details-toggle .meta { color: var(--text-3); font-size: 12px; flex: 1; }
+  .details-toggle svg.icon { transition: transform .2s; }
+  .details-toggle.open svg.icon { transform: rotate(180deg); }
 </style>
 </head>
 <body>
 
-<div id="disclaimer">Prototype pédagogique, pas un diagnostic</div>
-
-<header>
-  <h1>NeuroTrace</h1>
-  <p>Analyse d'IRM cérébrale par IA et traçabilité des résultats sur Hyperledger Fabric</p>
-</header>
-
-<main>
-  <!-- 1. Chargement d'une image -->
-  <div class="card">
-    <div class="grid2">
-      <div>
-        <h2>1. Charger une IRM</h2>
-        <div class="row">
-          <input type="file" id="file" accept=".jpg,.jpeg,.png">
-          <button id="analyse" disabled>Analyser</button>
-        </div>
-        <div id="case-created" class="hidden">Cas créé : <strong id="case-id"></strong></div>
-      </div>
-      <div>
-        <h2>Ouvrir un cas existant</h2>
-        <div class="row">
-          <input type="text" id="case-input" placeholder="CASE_001">
-          <button class="secondary" id="open">Ouvrir</button>
-        </div>
-        <p class="muted">Sert à la démonstration : on modifie un fichier à la main, on rouvre le cas et on vérifie.</p>
-      </div>
-    </div>
+<header class="appbar">
+  <div class="logo" id="logo"></div>
+  <div>
+    <h1>NeuroTrace</h1>
+    <div class="sub">Analyse d'IRM cérébrale par IA · traçabilité Hyperledger Fabric</div>
   </div>
+  <div class="spacer"></div>
+  <span class="pill"><span class="dot" id="sys-dot"></span><span id="sys-text">Connexion…</span></span>
+</header>
+<div id="disclaimer"><span data-icon="alert"></span>Prototype pédagogique, pas un diagnostic</div>
 
-  <div id="message" class="hidden"></div>
-
-  <section id="case" class="hidden">
-    <!-- 2. Résultat -->
-    <div class="card">
-      <h2>2. Résultat de l'analyse</h2>
-      <span id="status" class="status"></span>
-      <dl class="facts">
-        <dt>Classe prédite</dt><dd id="class"></dd>
-        <dt>Confiance</dt><dd id="confidence"></dd>
-      </dl>
-      <ul id="reasons"></ul>
-      <div class="images">
-        <figure id="fig-pre"></figure>
-        <figure id="fig-cam"></figure>
+<div class="layout">
+  <!-- ================= colonne de gauche : actions ================= -->
+  <aside>
+    <section class="card">
+      <div class="card-head"><h2>Nouvelle analyse</h2></div>
+      <div class="card-body">
+        <label class="drop" id="drop">
+          <span data-icon="upload"></span>
+          <strong>Déposer une IRM ici</strong>
+          <small>ou cliquer pour choisir · JPEG ou PNG</small>
+          <input type="file" id="file" accept=".jpg,.jpeg,.png" class="hidden">
+        </label>
+        <div class="chosen hidden" id="chosen"><img id="thumb" alt="Aperçu"><span id="chosen-name"></span></div>
+        <div style="margin-top:12px"><button class="btn block" id="analyse" disabled><span data-icon="play"></span>Lancer l'analyse</button></div>
+        <div id="case-created" class="hidden"><span data-icon="check"></span>Cas créé : <strong id="case-id"></strong></div>
       </div>
-      <p class="muted" id="cam-note">Grad-CAM est une aide à l'interprétation : les zones chaudes montrent où le modèle a regardé, pas la présence prouvée d'une tumeur.</p>
-    </div>
+    </section>
 
-    <!-- 3. Blockchain -->
-    <div class="card">
-      <h2>3. Blockchain : chaîne de provenance</h2>
-      <p class="muted">La blockchain ne contient que les empreintes SHA-256 et des métadonnées, jamais les images.</p>
-      <div class="chain" id="chain"></div>
+    <section class="card">
+      <div class="card-head"><h2>Ouvrir un cas</h2></div>
+      <div class="card-body">
+        <div class="field">
+          <input type="text" id="case-input" placeholder="CASE_001" autocomplete="off">
+          <button class="btn ghost" id="open">Ouvrir</button>
+        </div>
+      </div>
+    </section>
 
-      <!-- 4. Vérification -->
-      <p style="margin-top:16px"><button id="verify">Vérifier l'intégrité</button></p>
-      <div id="verify-result" class="hidden"></div>
-    </div>
+    <section class="card">
+      <div class="card-head"><h2>Cas récents</h2><span class="meta">ce navigateur</span></div>
+      <div class="card-body"><ul class="recent" id="recent"></ul></div>
+    </section>
+  </aside>
 
-    <!-- Détails pour le jury : repliés par défaut -->
-    <div class="card">
-      <details>
-        <summary>Détails techniques (scores, contrôles de validation, journal des agents)</summary>
-        <h4>Scores des 4 classes</h4>
-        <table><tbody id="scores"></tbody></table>
-        <h4>Contrôles de validation</h4>
-        <table><thead><tr><th>Contrôle</th><th>Résultat</th><th>Détail</th></tr></thead><tbody id="checks"></tbody></table>
-        <h4>Journal des agents <span class="muted">(haché et ancré sur la blockchain avec le résultat final)</span></h4>
-        <table><thead><tr><th>#</th><th>Agent</th><th>Action</th><th>Statut</th><th>Détail</th><th>Durée</th></tr></thead><tbody id="journal"></tbody></table>
-      </details>
+  <!-- ================= zone principale ================= -->
+  <main>
+    <div id="message" class="hidden"></div>
+
+    <!-- Accueil (avant toute analyse) -->
+    <section class="card welcome" id="welcome">
+      <div class="hero-icon" data-icon-big="brain"></div>
+      <h2>Analyse d'IRM traçable de bout en bout</h2>
+      <p>Chargez une IRM cérébrale : quatre agents la prétraitent, l'analysent, expliquent la décision et la valident.
+         L'empreinte SHA-256 de chaque étape est enregistrée sur Hyperledger Fabric.</p>
+      <div class="features">
+        <div class="feature"><b>IA + Grad-CAM</b><span>ResNet18, 4 classes, carte des zones regardées par le modèle.</span></div>
+        <div class="feature"><b>Validation</b><span>Accepté, révision requise ou rejeté, selon des seuils explicites.</span></div>
+        <div class="feature"><b>Preuve d'intégrité</b><span>Toute modification d'un fichier après coup est détectée.</span></div>
+      </div>
+    </section>
+
+    <!-- Analyse en cours -->
+    <section class="card loading hidden" id="loading">
+      <div class="spinner"></div>
+      <b>Analyse en cours</b>
+      <div class="steps">Prétraitement · IA · Grad-CAM · Validation · Enregistrement de 7 artefacts sur la blockchain</div>
+      <div class="elapsed" id="elapsed">0 s</div>
+    </section>
+
+    <div id="case" class="hidden" style="display:flex;flex-direction:column;gap:18px">
+      <!-- Résultat -->
+      <section class="card">
+        <div class="result">
+          <div class="status-icon" id="status-icon"></div>
+          <div>
+            <div class="status-text" id="status-text"></div>
+            <div class="case-line" id="case-line"></div>
+            <div class="class-line">Classe prédite : <b id="class"></b></div>
+          </div>
+          <div class="ring" id="ring">
+            <svg viewBox="0 0 112 112"><circle class="track" cx="56" cy="56" r="46"/><circle class="value" id="ring-value" cx="56" cy="56" r="46"/></svg>
+            <div class="center"><div><div class="pct" id="confidence"></div><div class="cap">confiance</div></div></div>
+          </div>
+        </div>
+        <ul class="reasons" id="reasons"></ul>
+      </section>
+
+      <!-- Images -->
+      <section class="card viewer" id="viewer">
+        <div class="card-head"><h2>Imagerie</h2><span class="meta">image donnée au modèle · zones regardées par le modèle</span></div>
+        <div class="card-body">
+          <div class="images">
+            <figure id="fig-pre"></figure>
+            <figure id="fig-cam"></figure>
+          </div>
+          <p class="viewer-note"><span data-icon="info"></span>Grad-CAM est une aide à l'interprétation : les zones chaudes montrent où le modèle a regardé, pas la présence prouvée d'une tumeur.</p>
+        </div>
+      </section>
+
+      <!-- Blockchain -->
+      <section class="card">
+        <div class="chain-head">
+          <span data-icon="cube"></span>
+          <h2>Chaîne de provenance</h2>
+          <span class="meta" id="chain-count"></span>
+          <span class="spacer"></span>
+          <button class="btn" id="verify"><span data-icon="shield"></span>Vérifier l'intégrité</button>
+        </div>
+        <p class="chain-intro">La blockchain ne contient que les empreintes SHA-256 et des métadonnées, jamais les images.</p>
+        <div id="verify-result" class="hidden"></div>
+        <ol class="timeline" id="chain"></ol>
+      </section>
+
+      <!-- Détails techniques (repliés) -->
+      <section class="card">
+        <button class="details-toggle" id="details-toggle">
+          <h2>Détails techniques</h2><span class="meta">scores · contrôles de validation · journal des agents</span>
+          <span data-icon="chevron"></span>
+        </button>
+        <div id="details" class="hidden">
+          <div class="tabs">
+            <button class="tab active" data-tab="scores">Scores</button>
+            <button class="tab" data-tab="checks">Contrôles</button>
+            <button class="tab" data-tab="journal">Journal des agents</button>
+          </div>
+          <div class="panel" data-panel="scores" id="scores"></div>
+          <div class="panel hidden" data-panel="checks">
+            <table><thead><tr><th>Contrôle</th><th>Résultat</th><th>Détail</th></tr></thead><tbody id="checks"></tbody></table>
+          </div>
+          <div class="panel hidden" data-panel="journal">
+            <p class="empty-note" style="margin-top:0">Ce journal est dans final_result.json : il est haché et ancré sur la blockchain avec le résultat.</p>
+            <table><thead><tr><th>#</th><th>Agent</th><th>Action</th><th>Statut</th><th>Détail</th><th>Durée</th></tr></thead><tbody id="journal"></tbody></table>
+          </div>
+        </div>
+      </section>
     </div>
-  </section>
-</main>
+  </main>
+</div>
 
 <script>
 "use strict";
 
-// ------------------------------------------------------------ libellés en français
+// ============================================================ icônes (SVG écrits ici, jamais venant du serveur)
+const ICONS = {
+  logo: '<path d="M12 2l8.66 5v10L12 22l-8.66-5V7z"/><path d="M12 8v8M8.5 10l7 4M15.5 10l-7 4"/>',
+  brain: '<path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.5a3 3 0 0 0-3 3v1a3 3 0 0 0 0 5v1a3 3 0 0 0 3 3v.5A2.5 2.5 0 0 0 9.5 21h0a2.5 2.5 0 0 0 2.5-2.5v-14A2.5 2.5 0 0 0 9.5 2z"/><path d="M14.5 2A2.5 2.5 0 0 1 17 4.5v.5a3 3 0 0 1 3 3v1a3 3 0 0 1 0 5v1a3 3 0 0 1-3 3v.5a2.5 2.5 0 0 1-2.5 2.5h0a2.5 2.5 0 0 1-2.5-2.5"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>',
+  play: '<path d="M6 4l14 8-14 8z"/>',
+  check: '<path d="M20 6L9 17l-5-5"/>',
+  alert: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  minus: '<path d="M5 12h14"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+  cube: '<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>',
+  chevron: '<path d="M6 9l6 6 6-6"/>',
+};
+function icon(name) {
+  const span = document.createElement("span");
+  span.style.display = "inline-flex";
+  span.innerHTML = `<svg class="icon" viewBox="0 0 24 24">${ICONS[name]}</svg>`;   // constante du code : sans risque
+  return span.firstChild;
+}
+document.querySelectorAll("[data-icon]").forEach((e) => e.replaceWith(icon(e.dataset.icon)));
+document.querySelectorAll("[data-icon-big]").forEach((e) => e.appendChild(icon(e.dataset.iconBig)));
+$("logo").appendChild(icon("logo"));
+
+// ============================================================ libellés en français
 
 const CLASS_LABELS = { glioma: "Gliome", meningioma: "Méningiome", notumor: "Pas de tumeur", pituitary: "Tumeur hypophysaire" };
-const STATUS_LABELS = { ACCEPTED: "Accepté", REVIEW_REQUIRED: "Révision requise", REJECTED: "Rejeté", ERROR: "Erreur de traitement" };
+const STATUS = {
+  ACCEPTED: { label: "Accepté", icon: "check" },
+  REVIEW_REQUIRED: { label: "Révision requise", icon: "alert" },
+  REJECTED: { label: "Rejeté", icon: "x" },
+  ERROR: { label: "Erreur de traitement", icon: "minus" },
+};
+const STATUS_COLOR = { ACCEPTED: "#16a34a", REVIEW_REQUIRED: "#d97706", REJECTED: "#dc2626", ERROR: "#64748b" };
 // Ordre de la chaîne de provenance (le même que dans le chaincode et le recorder)
 const CHAIN = [
-  ["ORIGINAL_IMAGE", "Original", "original.png"],
-  ["PREPROCESSED_IMAGE", "Prétraitée", "preprocessed.png"],
+  ["ORIGINAL_IMAGE", "Image d'origine", "original.png"],
+  ["PREPROCESSED_IMAGE", "Image prétraitée", "preprocessed.png"],
   ["FEATURES", "Caractéristiques", "features.json"],
   ["PREDICTION", "Prédiction", "prediction.json"],
   ["VALIDATION", "Validation", "validation.json"],
-  ["EXPLANATION", "Explication", "gradcam.png"],
-  ["FINAL_RESULT", "Résultat", "final_result.json"],
+  ["EXPLANATION", "Explication Grad-CAM", "gradcam.png"],
+  ["FINAL_RESULT", "Résultat final", "final_result.json"],
 ];
 const LABEL_OF_FILE = Object.fromEntries(CHAIN.map(([, label, file]) => [file, label]));
 
-// ------------------------------------------------------------ petits outils
+// ============================================================ petits outils
 
-const $ = (id) => document.getElementById(id);
+function $(id) { return document.getElementById(id); }
 let currentCase = null;
 
 // Crée un élément ; le texte passe par textContent, il n'est donc jamais exécuté comme du code
@@ -222,12 +439,21 @@ function tableRow(cells) {
   }
   return tr;
 }
-const shortHash = (h) => (h ? h.slice(0, 12) + "…" : "–");
+const shortHash = (h) => (h ? h.slice(0, 10) + "…" + h.slice(-4) : "–");
+const formatTime = (iso) => { try { return new Date(iso).toLocaleString("fr-FR"); } catch (_) { return iso; } };
 
-function showMessage(text, kind) {
+function showMessage(text) {
   const m = $("message");
-  m.textContent = text || "";
-  m.className = text ? kind : "hidden";
+  m.replaceChildren();
+  if (!text) { m.classList.add("hidden"); return; }
+  m.append(icon("alert"), el("span", text));
+  m.classList.remove("hidden");
+}
+// Un seul des trois blocs est visible à la fois : accueil, chargement, ou cas
+function showView(name) {
+  $("welcome").classList.toggle("hidden", name !== "welcome");
+  $("loading").classList.toggle("hidden", name !== "loading");
+  $("case").classList.toggle("hidden", name !== "case");
 }
 
 // Appel à l'API. Si la réponse est une erreur, on lève une Error avec le message du serveur.
@@ -244,9 +470,53 @@ async function api(path, options) {
   return body;
 }
 
-// ------------------------------------------------------------ 1. chargement d'une image
+// ============================================================ état du serveur
 
-$("file").addEventListener("change", () => { $("analyse").disabled = !$("file").files[0]; });
+api("/health").then(() => { $("sys-dot").className = "dot on"; $("sys-text").textContent = "Serveur connecté"; })
+              .catch(() => { $("sys-dot").className = "dot off"; $("sys-text").textContent = "Serveur injoignable"; });
+
+// ============================================================ cas récents (seulement les identifiants, dans ce navigateur)
+
+function recentCases() {
+  try { return JSON.parse(localStorage.getItem("neurotrace.recent") || "[]"); } catch (_) { return []; }
+}
+function rememberCase(id, status) {
+  const list = recentCases().filter((c) => c.id !== id);
+  list.unshift({ id, status });
+  localStorage.setItem("neurotrace.recent", JSON.stringify(list.slice(0, 8)));
+  renderRecent();
+}
+function renderRecent() {
+  const ul = $("recent");
+  const list = recentCases();
+  if (!list.length) { ul.replaceChildren(el("li", "Aucun cas pour l'instant.", "empty-note")); return; }
+  ul.replaceChildren(...list.map((c) => {
+    const li = el("li"), b = el("button");
+    b.append(el("span", c.id, "mono"), el("span", (STATUS[c.status] || STATUS.ERROR).label, "badge " + (STATUS[c.status] ? c.status : "ERROR")));
+    b.addEventListener("click", () => { $("case-input").value = c.id; openCase(); });
+    li.appendChild(b);
+    return li;
+  }));
+}
+renderRecent();
+
+// ============================================================ 1. chargement d'une image
+
+function chooseFile(f) {
+  if (!f) return;
+  const dt = new DataTransfer();          // permet de mettre le fichier déposé dans le champ <input type=file>
+  dt.items.add(f);
+  $("file").files = dt.files;
+  $("thumb").src = URL.createObjectURL(f);
+  $("chosen-name").textContent = f.name;  // affiché seulement ici : le nom n'est jamais envoyé ailleurs que dans l'upload
+  $("chosen").classList.remove("hidden");
+  $("analyse").disabled = false;
+}
+$("file").addEventListener("change", () => chooseFile($("file").files[0]));
+const drop = $("drop");
+["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => chooseFile(e.dataTransfer.files[0]));
 
 $("analyse").addEventListener("click", async () => {
   const f = $("file").files[0];
@@ -255,16 +525,21 @@ $("analyse").addEventListener("click", async () => {
   form.append("file", f);
   $("analyse").disabled = true;
   $("case-created").classList.add("hidden");
-  showMessage("Analyse en cours : prétraitement, IA, Grad-CAM, validation, puis enregistrement de chaque étape sur la blockchain…", "info");
+  showMessage("");
+  showView("loading");
+  const t0 = Date.now();
+  const timer = setInterval(() => { $("elapsed").textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 250);
   try {
     const body = await api("/cases", { method: "POST", body: form });
     $("case-id").textContent = body.case_id;            // le case_id créé par l'API
     $("case-created").classList.remove("hidden");
-    showMessage("", "");
     await showCase(body.case_id, body.result);
   } catch (e) {
-    showMessage("Échec : " + e.message, "error");
+    showView(currentCase ? "case" : "welcome");
+    showMessage("Échec de l'analyse : " + e.message);
   } finally {
+    clearInterval(timer);
+    $("elapsed").textContent = "0 s";
     $("analyse").disabled = false;
   }
 });
@@ -278,10 +553,10 @@ async function openCase() {
   $("case-created").classList.add("hidden");
   try {
     const body = await api("/cases/" + encodeURIComponent(id));
-    showMessage("", "");
+    showMessage("");
     await showCase(body.case_id, body.result);
   } catch (e) {
-    showMessage("Échec : " + e.message, "error");
+    showMessage("Impossible d'ouvrir le cas : " + e.message);
   }
 }
 
@@ -289,26 +564,41 @@ async function openCase() {
 const fromUrl = new URLSearchParams(location.search).get("case");
 if (fromUrl) { $("case-input").value = fromUrl; openCase(); }
 
-// ------------------------------------------------------------ 2. résultat
+// ============================================================ 2. résultat
 
 async function showCase(caseId, result) {
   currentCase = caseId;
   $("case-input").value = caseId;
-  $("case").classList.remove("hidden");
+  showView("case");
   $("verify-result").classList.add("hidden");
+  const status = STATUS[result.status] ? result.status : "ERROR";
+  rememberCase(caseId, status);
 
-  const status = result.status in STATUS_LABELS ? result.status : "ERROR";
-  $("status").className = "status " + status;
-  $("status").textContent = STATUS_LABELS[status];
-  $("class").textContent = result.predicted_class ? (CLASS_LABELS[result.predicted_class] || result.predicted_class)
-                                                  : "– (arrêt avant l'IA)";
-  $("confidence").textContent = typeof result.confidence === "number" ? (result.confidence * 100).toFixed(2) + " %" : "–";
-  $("reasons").replaceChildren(...(result.reasons || []).map((r) => el("li", r)));
+  // Statut (vert Accepté, orange Révision requise, rouge Rejeté)
+  $("status-icon").className = "status-icon bg-" + status;
+  $("status-icon").replaceChildren(icon(STATUS[status].icon));
+  $("status-text").className = "status-text fg-" + status;
+  $("status-text").textContent = STATUS[status].label;
+  $("case-line").textContent = `${caseId} · modèle ${result.model_id || "?"} ${result.model_version || ""}`
+    + (result.stopped_at ? ` · arrêt à l'étape « ${result.stopped_at} »` : "");
+  $("class").textContent = result.predicted_class ? (CLASS_LABELS[result.predicted_class] || result.predicted_class) : "— (arrêt avant l'IA)";
 
-  // Les images viennent de la route de lecture ; « t » force le navigateur à relire le fichier
+  // Anneau de confiance : longueur du cercle = 2πr ; on en colore la fraction « confiance »
+  const conf = typeof result.confidence === "number" ? result.confidence : 0;
+  const len = 2 * Math.PI * 46;
+  $("ring-value").style.stroke = STATUS_COLOR[status];
+  $("ring-value").style.strokeDasharray = `${len * conf} ${len}`;
+  $("ring-value").style.opacity = typeof result.confidence === "number" ? 1 : 0;   // pas de confiance : anneau vide
+  $("confidence").textContent = typeof result.confidence === "number" ? (conf * 100).toFixed(1) + " %" : "—";
+
+  $("reasons").replaceChildren(...(result.reasons || []).map((r) => { const li = el("li"); li.append(icon("info"), el("span", r)); return li; }));
+
+  // Images (« t » force le navigateur à relire le fichier, utile après une falsification).
+  // Si le traitement s'est arrêté avant l'IA, il n'y a pas d'image à montrer : on masque la visionneuse.
+  $("viewer").classList.toggle("hidden", !result.predicted_class);
   const t = Date.now();
-  showImage($("fig-pre"), `/cases/${caseId}/files/preprocessed.png?t=${t}`, "Image prétraitée (224 × 224)");
-  showImage($("fig-cam"), `/cases/${caseId}/files/gradcam.png?t=${t}`, "Carte Grad-CAM");
+  showImage($("fig-pre"), `/cases/${caseId}/files/preprocessed.png?t=${t}`, "Image prétraitée · 224 × 224");
+  showImage($("fig-cam"), `/cases/${caseId}/files/gradcam.png?t=${t}`, "Grad-CAM");
 
   await Promise.all([loadChain(caseId), loadDetails(caseId, result)]);
 }
@@ -317,102 +607,132 @@ function showImage(figure, src, caption) {
   figure.replaceChildren();
   const img = el("img");
   img.alt = caption;
-  img.onerror = () => {               // image absente (arrêt précoce) ou route non disponible
-    img.replaceWith(el("div", "Image non disponible pour ce cas", "noimage"));
-  };
+  img.onerror = () => img.replaceWith(el("div", "Image non disponible : le traitement s'est arrêté avant cette étape.", "noimage"));
   img.src = src;
   figure.append(img, el("figcaption", caption));
 }
 
-// ------------------------------------------------------------ 3. chaîne de provenance
+// ============================================================ 3. chaîne de provenance
 
 async function loadChain(caseId) {
   const chain = $("chain");
-  chain.replaceChildren(el("span", "Lecture de la blockchain…", "muted"));
+  chain.replaceChildren(el("li", "Lecture de la blockchain…", "empty-note"));
   let artifacts;
   try {
     artifacts = (await api(`/cases/${caseId}/history`)).artifacts;
   } catch (e) {
-    chain.replaceChildren(el("span", "Historique indisponible : " + e.message, "muted"));
+    chain.replaceChildren(el("li", "Historique indisponible : " + e.message, "empty-note"));
+    $("chain-count").textContent = "";
     return;
   }
+  $("chain-count").textContent = `${artifacts.length} artefact${artifacts.length > 1 ? "s" : ""} enregistré${artifacts.length > 1 ? "s" : ""}`;
   const byType = Object.fromEntries(artifacts.map((a) => [a.artifact_type, a]));
-  chain.replaceChildren();
-  CHAIN.forEach(([type, label, file]) => {
+  chain.replaceChildren(...CHAIN.map(([type, label, file], i) => {
     const a = byType[type];
-    const box = el("div", null, "artifact" + (a ? "" : " missing"));
-    box.dataset.file = file;
-    box.appendChild(el("h3", label));
-    box.appendChild(el("div", type, "type"));
+    const li = el("li", null, "step" + (a ? "" : " missing"));
+    li.dataset.file = file;
+    const node = el("div", String(i + 1), "node");
+    const body = el("div", null, "step-body");
+    const title = el("div", null, "step-title");
+    title.append(el("b", label), el("span", type, "type"));
+    if (a) title.appendChild(el("span", formatTime(a.timestamp), "time"));
+    body.appendChild(title);
     if (a) {
-      box.appendChild(field("Hash", el("code", shortHash(a.sha256))));
-      // L'identifiant de transaction n'existe que si le chaincode l'enregistre (champ tx_id)
-      box.appendChild(field("Transaction", a.tx_id ? el("code", shortHash(a.tx_id)) : el("span", "non enregistrée")));
-      box.appendChild(field("Parent", a.parent_artifact_id ? el("code", a.parent_artifact_id.replace("ART_" + caseId + "_", "")) : el("span", "aucun")));
-      box.title = `${a.artifact_id}\nSHA-256 : ${a.sha256}\nHorodatage : ${a.timestamp}` + (a.tx_id ? `\nTransaction : ${a.tx_id}` : "");
+      const kv = el("div", null, "kv");
+      kv.append(
+        field("Empreinte SHA-256", shortHash(a.sha256), a.sha256),
+        // tx_id : identifiant de la transaction Fabric qui a enregistré l'artefact
+        field("Transaction", a.tx_id ? shortHash(a.tx_id) : "non enregistrée", a.tx_id),
+        field("Parent", a.parent_artifact_id ? a.parent_artifact_id.replace("ART_" + caseId + "_", "") : "aucun (début de chaîne)", a.parent_artifact_id),
+      );
+      body.appendChild(kv);
     } else {
-      box.appendChild(el("div", "non enregistré : le traitement s'est arrêté avant"));
+      body.appendChild(el("div", "Non enregistré : le traitement s'est arrêté avant cette étape."));
     }
-    chain.appendChild(box);
-  });
+    li.append(node, body);
+    return li;
+  }));
 }
 
-function field(name, valueEl) {
+function field(name, value, full) {
   const d = el("div");
-  d.append(el("span", name + " : ", "field"), valueEl);
+  const v = el("span", value, "mono");
+  if (full) v.title = full;                     // la valeur complète apparaît au survol
+  d.append(el("span", name, "label"), v);
   return d;
 }
 
-// ------------------------------------------------------------ 4. vérification d'intégrité
+// ============================================================ 4. vérification d'intégrité
 
 $("verify").addEventListener("click", async () => {
   if (!currentCase) return;
   const out = $("verify-result");
   $("verify").disabled = true;
   out.className = "pending";
-  out.textContent = "Recalcul des empreintes SHA-256 et comparaison avec la blockchain…";
+  out.replaceChildren(icon("shield"), el("span", "Recalcul des empreintes SHA-256 et comparaison avec la blockchain…"));
   try {
     const report = await api(`/cases/${currentCase}/verify`, { method: "POST" });
     const bad = report.artifacts.filter((a) => a.status !== "INTEGRITY_VERIFIED");
-    // Colorie chaque boîte de la chaîne : vert si intacte, rouge si modifiée
-    for (const box of document.querySelectorAll("#chain .artifact:not(.missing)")) {
-      box.classList.remove("ok", "ko");
-      box.classList.add(bad.some((a) => a.file === box.dataset.file) ? "ko" : "ok");
+    // Chaque étape de la frise devient verte (intacte) ou rouge (modifiée)
+    for (const li of document.querySelectorAll("#chain .step:not(.missing)")) {
+      const ko = bad.some((a) => a.file === li.dataset.file);
+      li.classList.remove("ok", "ko");
+      li.classList.add(ko ? "ko" : "ok");
+      li.querySelector(".node").replaceChildren(icon(ko ? "x" : "check"));
     }
-    out.replaceChildren();
+    const text = el("div");
     if (bad.length === 0) {
       out.className = "ok";
-      out.textContent = `✔ Intégrité vérifiée : les ${report.artifacts.length} fichiers correspondent aux empreintes de la blockchain.`;
+      text.append(el("div", "Intégrité vérifiée", "title"),
+                  el("div", `Les ${report.artifacts.length} fichiers correspondent exactement aux empreintes enregistrées sur la blockchain.`));
+      out.replaceChildren(icon("check"), text);
     } else {
       out.className = "ko";
-      out.appendChild(el("div", "✖ Modification détectée"));
       const ul = el("ul");
       for (const a of bad) {
         const why = a.reason === "FILE_MISSING" ? "fichier supprimé"
           : `empreinte enregistrée ${shortHash(a.expected_sha256)}, recalculée ${shortHash(a.actual_sha256)}`;
         ul.appendChild(el("li", `Fichier concerné : ${a.file} (${LABEL_OF_FILE[a.file] || a.artifact_type}) — ${why}`));
       }
-      out.appendChild(ul);
+      text.append(el("div", "Modification détectée", "title"), ul);
+      out.replaceChildren(icon("alert"), text);
     }
   } catch (e) {
     out.className = "ko";
-    out.textContent = "Vérification impossible : " + e.message;
+    out.replaceChildren(icon("alert"), el("span", "Vérification impossible : " + e.message));
   } finally {
     $("verify").disabled = false;
   }
 });
 
-// ------------------------------------------------------------ détails techniques
+// ============================================================ détails techniques
+
+$("details-toggle").addEventListener("click", () => {
+  $("details").classList.toggle("hidden");
+  $("details-toggle").classList.toggle("open");
+});
+document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
+  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab.dataset.tab));
+}));
 
 async function loadDetails(caseId, result) {
   const scores = Object.entries(result.class_scores || {}).sort((a, b) => b[1] - a[1]);
-  $("scores").replaceChildren(...scores.map(([c, s]) => tableRow([CLASS_LABELS[c] || c, (s * 100).toFixed(2) + " %"])));
+  $("scores").replaceChildren(...(scores.length ? scores.map(([c, s]) => {
+    const row = el("div", null, "bar"), track = el("div", null, "track"), fill = el("div", null, "fill");
+    fill.style.width = (s * 100).toFixed(1) + "%";
+    track.appendChild(fill);
+    row.append(el("span", CLASS_LABELS[c] || c), track, el("span", (s * 100).toFixed(2) + " %", "v"));
+    return row;
+  }) : [el("p", "Aucun score : le traitement s'est arrêté avant l'IA.", "empty-note")]));
+
   $("journal").replaceChildren(...(result.journal || []).map((e) => tableRow([String(e.step), e.agent, e.action,
-    el("span", e.status, e.status), e.detail, e.duration_ms === null || e.duration_ms === undefined ? "–" : e.duration_ms + " ms"])));
+    el("span", e.status, "res " + e.status), e.detail, e.duration_ms === null || e.duration_ms === undefined ? "–" : e.duration_ms + " ms"])));
+
   // Les contrôles sont lus dans validation.json (absent si le traitement s'est arrêté avant la validation)
   try {
     const validation = await api(`/cases/${caseId}/files/validation.json?t=${Date.now()}`);
-    $("checks").replaceChildren(...(validation.checks || []).map((c) => tableRow([c.name, el("span", c.result, c.result), c.detail])));
+    $("checks").replaceChildren(...(validation.checks || []).map((c) => tableRow([c.name, el("span", c.result, "res " + c.result), c.detail])));
   } catch (_) {
     $("checks").replaceChildren(tableRow(["Aucune validation pour ce cas", "", ""]));
   }
