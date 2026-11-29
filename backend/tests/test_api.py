@@ -98,3 +98,12 @@ def test_blockchain_indisponible(env):
 
     client.get_case_history = down
     assert upload(c).status_code == 502
+
+
+def test_format_non_accepte(env):
+    c, _, storage = env
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (10, 200, 30)).save(buf, format="GIF")
+    r = c.post("/cases", files={"file": ("irm.png", buf.getvalue(), "image/png")})   # extension trompeuse
+    assert r.status_code == 400 and "JPEG ou PNG" in r.json()["detail"]
+    assert not any(storage.root.glob("CASE_*"))

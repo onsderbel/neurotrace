@@ -17,6 +17,7 @@ from traceability.verify import verify_case
 from .pipeline import build_orchestrator
 
 MAX_UPLOAD = 10 * 1024 * 1024          # 10 Mo
+ALLOWED_FORMATS = {"JPEG", "PNG"}       # formats de l'énoncé (jpg, jpeg, png)
 CASE_PATTERN = r"^CASE_\d{3,}$"
 Image.MAX_IMAGE_PIXELS = 50_000_000
 FRONTEND = FsPath(__file__).resolve().parents[1] / "frontend" / "index.html"
@@ -29,11 +30,15 @@ def to_png(data: bytes) -> bytes:
     """Convertit l'image téléversée en PNG RGB (le contrat impose original.png)."""
     try:
         img = Image.open(io.BytesIO(data))
+        if img.format not in ALLOWED_FORMATS:      # on regarde le contenu, pas l'extension du nom
+            raise ValueError(f"format {img.format} non accepté (JPEG ou PNG uniquement)")
         img.load()                       # décodage complet : détecte les fichiers tronqués
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG")
         return buf.getvalue()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as e:
+    except UnidentifiedImageError:
+        raise ValueError("Image invalide : le fichier n'est pas une image JPEG ou PNG lisible") from None
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise ValueError(f"Image invalide : {e}") from e
 
 

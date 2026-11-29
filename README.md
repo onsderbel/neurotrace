@@ -1,96 +1,136 @@
-Détection de tumeurs cérébrales par IA + traçabilité et intégrité via Hyperledger Fabric. Prototype pédagogique, année universitaire 2026-2027.
+# NeuroTrace
 
-## Structure
+Détection de tumeurs cérébrales sur IRM par IA, avec traçabilité et vérification d'intégrité des résultats sur
+Hyperledger Fabric. Prototype pédagogique (mini-projet blockchain, année universitaire 2026-2027).
 
-| Dossier | Contenu | Responsable |
-|---|---|---|
-| `ai/` | Entraînement, prétraitement, validation, Grad-CAM | B |
-| agents et orchestrateur | `Orchestrator.run(case_id, png_bytes)` (emplacement : à compléter par B) | B |
-| `blockchain/` | Réseau Fabric, chaincode, gateway HTTP | A |
-| `backend/` | API FastAPI : upload, `case_id`, conversion PNG, résultat, historique, vérification | A |
-| `traceability/` | SHA-256, stockage hors chaîne, enregistrement des artefacts, vérification d'intégrité | A |
-| `frontend/` | Interface web | B |
-| `storage/` | Stockage hors chaîne (non versionné) | A |
-| `docs/` | Contrat de données, rapport | Les deux |
-| `scripts/` | Scripts utilitaires (check_env.sh), démonstrations (fraude, simulation) | A |
+> **Prototype pédagogique, pas un diagnostic.** Ce logiciel n'est pas un outil médical.
+
+L'IA joue le médecin, la blockchain joue le notaire : la blockchain ne stocke que des **empreintes SHA-256 et des
+métadonnées**, jamais d'image. Chaque étape produit un fichier rangé hors chaîne (`storage/cases/CASE_xxx/`) dont
+l'empreinte est enregistrée sur Fabric ; si un fichier est modifié après coup, la vérification affiche
+`MODIFICATION_DETECTED`.
 
 ## Pipeline
 
-Image IRM -> Prétraitement -> IA -> Validation -> Explication -> SHA-256 -> Fabric -> Vérification
+    Image IRM → Prétraitement → IA (ResNet18) → Grad-CAM → Validation → SHA-256 → Hyperledger Fabric → Vérification
 
-Chaîne de provenance enregistrée sur Fabric (chaque artefact référence le précédent) :
+    Navigateur ──► API FastAPI (backend/, port 8000) ──► Orchestrateur (orchestrator/)
+                                                           ├─ PreprocessingAgent  (ai/preprocessing.py)
+                                                           ├─ InferenceAgent      (ai/inference.py, ai/explainability.py)
+                                                           ├─ ValidationAgent     (ai/validation.py)
+                                                           └─ TraceabilityAgent   (traceability/)
+                                                                   │ ArtifactRecorder + verify_case
+                                                                   ▼
+                                                 Gateway Node.js (127.0.0.1:3000, clé API)
+                                                                   ▼
+                                                 Hyperledger Fabric (mychannel, chaincode neurotrace)
 
-| Type d'artefact | Fichier | `artifact_id` |
+Chaîne de provenance enregistrée pour chaque cas (chaque artefact référence le précédent) :
+
+| Type d'artefact | Fichier | Contenu |
 |---|---|---|
-| `ORIGINAL_IMAGE` | `original.png` | `ART_CASE_001_original` |
-| `PREPROCESSED_IMAGE` | `preprocessed.png` | `ART_CASE_001_preprocessed` |
-| `FEATURES` | `features.json` | `ART_CASE_001_features` |
-| `PREDICTION` | `prediction.json` | `ART_CASE_001_prediction` |
-| `VALIDATION` | `validation.json` | `ART_CASE_001_validation` |
-| `EXPLANATION` | `gradcam.png` | `ART_CASE_001_explanation` |
-| `FINAL_RESULT` | `final_result.json` | `ART_CASE_001_final` |
+| `ORIGINAL_IMAGE` | `original.png` | image reçue, convertie en PNG |
+| `PREPROCESSED_IMAGE` | `preprocessed.png` | image 224×224 donnée au modèle |
+| `FEATURES` | `features.json` | résumé du prétraitement (qualité, étapes, paramètres) |
+| `PREDICTION` | `prediction.json` | classe, scores, confiance, modèle |
+| `VALIDATION` | `validation.json` | statut, raisons, contrôles, seuils |
+| `EXPLANATION` | `gradcam.png` | carte Grad-CAM |
+| `FINAL_RESULT` | `final_result.json` | décision finale + journal des agents |
 
-## État d'avancement
+Formats exacts : [`docs/CONTRAT_DONNEES.md`](docs/CONTRAT_DONNEES.md).
 
-### Partie A (blockchain, traçabilité, API) : terminée, testée
+## Structure du dépôt
 
-- Réseau Hyperledger Fabric de test (`mychannel`, 2 organisations) et chaincode `neurotrace` : enregistrement sans écrasement, historique d'un cas, vérification d'un hash, Org1 écrit et Org2 lit seulement (`bash blockchain/scripts/test_chaincode.sh` : 11 OK).
-- Gateway HTTP Node.js (`127.0.0.1:3000`, clé API) et client Python `BlockchainClient`.
-- `ArtifactRecorder` : un seul appel par étape (rangement hors chaîne, SHA-256, enregistrement sur Fabric), rejouable sans risque après une panne.
-- `verify_case` et scénario de fraude (`python scripts/fraud_demo.py`) : `INTEGRITY_VERIFIED`, puis `MODIFICATION_DETECTED`, puis `INTEGRITY_VERIFIED`.
-- API FastAPI (`backend/`) : upload, génération du `case_id`, conversion PNG, résultat, historique, vérification.
-- Tests : `python -m pytest backend traceability -q`.
-- Orchestrateur **simulé** (`backend/pipeline.py`) en attendant celui de B, avec la même interface.
+| Dossier | Contenu |
+|---|---|
+| `ai/` | Prétraitement, inférence, Grad-CAM, validation, notebook d'entraînement, résultats (`ai/results/`) |
+| `orchestrator/` | Agents spécialisés, orchestrateur, journal des actions |
+| `backend/` | API FastAPI : upload, `case_id`, conversion PNG, résultat, historique, vérification, interface |
+| `frontend/` | Interface web (une seule page HTML/CSS/JavaScript, sans compilation) |
+| `traceability/` | SHA-256, stockage hors chaîne, enregistrement des artefacts, vérification d'intégrité |
+| `blockchain/` | Chaincode JavaScript, gateway Node.js, scripts du réseau Fabric ([`blockchain/README.md`](blockchain/README.md)) |
+| `scripts/` | Vérification de l'environnement, simulation du pipeline, démonstration de fraude |
+| `docs/` | Contrat de données, scénario de démonstration |
+| `storage/cases/` | Stockage hors chaîne (non versionné) |
 
-### Partie B (IA, agents, orchestrateur) : à compléter par B
+## Installation (une seule fois)
 
-- À brancher : `Orchestrator.run(case_id, png_bytes)`, voir « Brancher l'orchestrateur » ci-dessous.
+Testé sous **WSL 2 (Ubuntu 24.04)** avec Python 3.12, Node.js 22, Docker, Hyperledger Fabric 2.5.16 et CA 1.5.17.
 
-## Brancher l'orchestrateur (pour B)
+1. Prérequis système : Docker, Node.js 18+, Python 3.12 avec `python3.12-venv`, `jq`, et Fabric installé dans
+   `~/fabric-samples` (binaires et images Docker). Vérification :
 
-L'API appelle `orchestrator.run(case_id, png_bytes) -> dict`. `png_bytes` est l'image déjà convertie en PNG, `case_id` est de la forme `CASE_001`. Pour enregistrer chaque étape :
+        bash scripts/check_env.sh
 
-```python
-from traceability.recorder import ArtifactRecorder
-from traceability.blockchain_client import BlockchainClient
-from traceability.fake_client import FakeBlockchainClient   # développement sans Fabric
-from traceability.verify import verify_case
+   (Go n'est pas nécessaire : le chaincode est en JavaScript.)
 
-rec = ArtifactRecorder(BlockchainClient())    # ou ArtifactRecorder(FakeBlockchainClient())
-rec.record(case_id, "PREDICTION", prediction_bytes, model_version="1.0.0")
-verify_case(case_id)                          # INTEGRITY_VERIFIED ou MODIFICATION_DETECTED
-```
+2. Environnement Python (PyTorch en version CPU, versions figées) :
 
-- Le parent de chaque artefact est celui de la chaîne ci-dessus. Pour un arrêt précoce (image invalide, rejet), passer un `parent_artifact_id` explicite à `FINAL_RESULT`, sinon le chaincode refuse le parent par défaut.
-- `record` est idempotent : rappeler avec les mêmes octets ne crée pas de doublon. Il lève `BlockchainError` si Fabric est indisponible.
-- Le chaincode pose lui-même le `timestamp` : ne pas s'y fier côté appelant.
-- Un seul point à modifier côté API : `build_orchestrator()` dans `backend/pipeline.py`. Elle est appelée une seule fois au démarrage, c'est donc aussi là que se charge le modèle (`load_model()`).
+        python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 
-## API
+3. Gateway et clé API (la clé reste dans le dossier personnel, jamais dans Git) :
 
-Lancement, depuis la racine du dépôt :
+        (cd blockchain/gateway && npm ci) && openssl rand -hex 16 > ~/.neurotrace_key && chmod 600 ~/.neurotrace_key
 
-    python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+4. Modèle entraîné : copier `neurotrace_model.pt` (45 Mo, non versionné, transmis à part) dans `ai/models/`.
+   Son entraînement est reproductible avec `ai/notebooks/` (Google Colab).
 
-Variable `NEUROTRACE_SIM=1` : mode sans Fabric (client en mémoire, stockage temporaire). Sinon : réseau Fabric et gateway lancés, voir `blockchain/README.md`.
+## Lancement
 
-| Méthode | Route | Rôle |
-|---|---|---|
-| POST | `/cases` | Upload d'une image (champ `file`), génération du `case_id`, conversion PNG, pipeline |
-| GET | `/cases/{id}` | Résultat du cas (`final_result.json`) |
-| GET | `/cases/{id}/history` | Historique blockchain du cas |
-| POST | `/cases/{id}/verify` | Vérifie l'intégrité de tous les fichiers du cas |
+Trois terminaux, depuis la racine du dépôt :
 
-Documentation interactive : `http://127.0.0.1:8000/docs`.
+1. Réseau Fabric neuf + déploiement et test du chaincode (attendu : `12 OK, 0 KO`) :
 
-## Démarrage
+        bash blockchain/scripts/reset_all.sh
 
-- `bash scripts/check_env.sh` : vérifie l'environnement
-- Lire `docs/CONTRAT_DONNEES.md` avant de coder un module
-- Partie blockchain, gateway et tests : `blockchain/README.md`
+   Le registre étant vide après ce script, vider aussi le stockage hors chaîne (supprime tous les cas sur le disque) :
 
-## Règles Git
+        find storage/cases -mindepth 1 -maxdepth 1 -name 'CASE_*' -exec rm -rf {} +
 
-- Une branche par fonctionnalité : `feat/chaincode`, `feat/ia-training`...
-- Pas de commit direct sur `main` : Pull Request puis relecture par l'autre
-- Jamais d'images IRM, de modèles lourds ou de clés dans Git
+2. Gateway :
+
+        cd blockchain/gateway && GATEWAY_API_KEY=$(cat ~/.neurotrace_key) node server.js
+
+3. API + interface (charge le modèle au démarrage) :
+
+        source .venv/bin/activate && GATEWAY_API_KEY=$(cat ~/.neurotrace_key) python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+Ouvrir **http://localhost:8000**. Documentation de l'API : http://localhost:8000/docs.
+
+Modes sans Fabric (développement, ou plan B) :
+
+- `NEUROTRACE_SIM=1` : blockchain simulée en mémoire, stockage temporaire (rien n'est conservé), vrai modèle.
+- `NEUROTRACE_ORCHESTRATOR=stub` : orchestrateur simulé (données synthétiques, sans modèle).
+
+## Tests
+
+    source .venv/bin/activate && pytest
+
+- `ai/`, `traceability/`, `backend/`, `orchestrator/` : 139 tests (le test du vrai gateway est sauté si le gateway n'est pas lancé ;
+  le test du vrai modèle est sauté si `neurotrace_model.pt` est absent).
+- Chaincode sur le réseau Fabric : `bash blockchain/scripts/test_chaincode.sh` (lancé par `reset_all.sh`).
+- Démonstration de fraude en ligne de commande (gateway lancé) : `python scripts/fraud_demo.py`.
+
+Tests minimums du sujet, couverts par `orchestrator/tests/test_orchestrator.py` : image valide, intégrité d'un
+artefact intact, modification détectée, image invalide sans plantage, confiance faible → « Révision requise ».
+
+## Démonstration
+
+Scénario complet, à répéter : [`docs/SCENARIO_DEMO.md`](docs/SCENARIO_DEMO.md) (cas accepté, révision requise,
+image invalide, fraude détectée).
+
+## Résultats et limites (résumé)
+
+- Modèle : ResNet18 pré-entraîné (transfer learning), 4 classes (`glioma`, `meningioma`, `notumor`, `pituitary`),
+  dataset Kaggle *Brain Tumor MRI*. Sur 1600 images de test : **accuracy 94,75 %**, F1 macro 0,946 ;
+  le gliome est le moins bien reconnu (rappel 0,82).
+- Validation : acceptation automatique si confiance ≥ 0,99 (≥ 0,999 pour « pas de tumeur »), révision entre 0,60 et
+  ces seuils, rejet en dessous. Sur le test : 86,6 % des cas acceptés, précision des cas acceptés 99,3 % (chiffres indicatifs).
+- La blockchain prouve l'**intégrité** des fichiers, pas l'exactitude médicale du résultat.
+- Grad-CAM est une aide visuelle floue (grille 7×7), pas une segmentation.
+- Les images « pas de tumeur » du dataset viennent d'une autre source : le modèle peut apprendre le style de l'image.
+
+## Règles
+
+- Jamais dans Git : images IRM, modèles `.pt`, clés (`~/.neurotrace_key`), `storage/cases/*`, `.venv`.
+- Aucun nom de patient ni nom de fichier d'origine n'est enregistré ; les cas sont identifiés par `CASE_001`, `CASE_002`…

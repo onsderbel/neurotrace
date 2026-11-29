@@ -27,7 +27,7 @@ Générer l'image invalide (une image grise unie, sans contenu) :
 
 ### Lancer la chaîne complète (3 terminaux WSL)
 
-**Terminal 1** : réseau Fabric neuf + chaincode (environ 2 minutes, doit finir par `11 OK, 0 KO`) :
+**Terminal 1** : réseau Fabric neuf + chaincode (environ 2 minutes, doit finir par `12 OK, 0 KO`) :
 
     cd ~/neurotrace && bash blockchain/scripts/reset_all.sh
 
@@ -53,7 +53,7 @@ Ouvrir **http://localhost:8000** dans le navigateur Windows. Zoom du navigateur 
 
 ### Check-list
 
-- [ ] Terminal 1 : `11 OK, 0 KO`
+- [ ] Terminal 1 : `12 OK, 0 KO`
 - [ ] Terminal 2 : `Gateway NeuroTrace sur http://127.0.0.1:3000`
 - [ ] Terminal 3 : `Application startup complete`
 - [ ] La page s'ouvre, bandeau rouge « Prototype pédagogique, pas un diagnostic » visible

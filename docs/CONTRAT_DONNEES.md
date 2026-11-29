@@ -97,56 +97,106 @@ Les seuils de qualité d'image et de zone Grad-CAM (`min_contrast_std`, `max_dar
 sont **provisoires** : ils ne déclenchent qu'une relecture, jamais un rejet.
 Le champ `thresholds` est recopié dans chaque résultat pour savoir, plus tard, avec quelles règles un cas a été jugé.
 
-## 3. Artefact enregistré sur Fabric (backend/ -> chaincode)
+## 3. Résultat final (`final_result.json`, produit par l'orchestrateur)
+
+Produit par `Orchestrator.run(case_id, png_bytes)` (`orchestrator/orchestrator.py`) et renvoyé par l'API (`POST /cases`, `GET /cases/{id}`).
+Exemple réel (même gliome), journal abrégé :
+
+```json
+{
+  "case_id": "CASE_001",
+  "status": "REVIEW_REQUIRED",
+  "status_label": "Révision requise",
+  "predicted_class": "glioma",
+  "confidence": 0.8289,
+  "class_scores": {"glioma": 0.8289, "meningioma": 0.1173, "notumor": 0.0483, "pituitary": 0.0055},
+  "model_id": "resnet18_brain_mri",
+  "model_version": "1.0.0",
+  "reasons": ["Confiance 0.8289 inférieure au seuil d'acceptation 0.99 pour « glioma » : relecture requise."],
+  "stopped_at": null,
+  "error": null,
+  "integrity_before_validation": "INTEGRITY_VERIFIED",
+  "explanation": {"method": "Grad-CAM", "target_class": "glioma", "cam_summary": {"...": "..."}, "disclaimer": "..."},
+  "orchestrator_version": "1.0.0",
+  "disclaimer": "Prototype pédagogique : ce résultat n'est pas un diagnostic médical.",
+  "journal": [
+    {"step": 1, "agent": "Orchestrator", "action": "start", "status": "OK", "detail": "Analyse du cas CASE_001 (orchestrateur 1.0.0)", "at": "2026-11-29T17:05:54.701Z", "duration_ms": null},
+    {"step": 6, "agent": "InferenceAgent", "action": "predict", "status": "OK", "detail": "glioma (confiance 0.8289)", "at": "...", "duration_ms": 45},
+    {"step": 13, "agent": "Orchestrator", "action": "decide", "status": "OK", "detail": "Décision finale : REVIEW_REQUIRED", "at": "...", "duration_ms": 154}
+  ]
+}
+```
+
+- `status` : `ACCEPTED` | `REVIEW_REQUIRED` | `REJECTED` | `ERROR` (erreur technique, par exemple panne du modèle).
+- `stopped_at` : `null` si la chaîne est complète ; `"preprocessing"` (image invalide, `error.code` = code de `InvalidImageError`) ;
+  `"inference"` (`error.code` = `INFERENCE_FAILED`).
+- `integrity_before_validation` : résultat de `verify_case` sur les artefacts déjà enregistrés, juste avant la validation
+  (`MODIFICATION_DETECTED` → la validation rejette le cas).
+- `journal` : une ligne par action d'agent (`agent`, `action`, `status` ∈ `OK | STOPPED | ERROR`, `detail`, `at`, `duration_ms`).
+  Il est dans ce fichier, donc **haché et ancré** sur la blockchain avec le résultat : le modifier donne `MODIFICATION_DETECTED`.
+  Seule l'action « enregistrer FINAL_RESULT » n'y figure pas (elle a lieu après l'écriture du fichier).
+
+## 4. Artefact enregistré sur Fabric (traceability/ → chaincode)
 
 ```json
 {
   "artifact_id": "ART_CASE_001_prediction",
   "case_id": "CASE_001",
   "artifact_type": "PREDICTION",
-  "sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
-  "timestamp": "2026-11-21T14:30:00Z",
+  "sha256": "7381de1b25da...",
+  "timestamp": "2026-11-29T17:05:56.112Z",
+  "tx_id": "3f0c9a…(64 caractères hexadécimaux)",
   "model_version": "1.0.0",
-  "parent_artifact_id": "ART_CASE_001_preprocessed",
+  "parent_artifact_id": "ART_CASE_001_features",
   "storage_ref": "storage/cases/CASE_001/prediction.json"
 }
 ```
 
-`artifact_type` : `ORIGINAL_IMAGE` | `PREPROCESSED_IMAGE` | `PREDICTION` | `VALIDATION` | `EXPLANATION` | `FINAL_RESULT`
+- `timestamp` et `tx_id` sont posés par le chaincode (heure et identifiant de la transaction Fabric, identiques sur tous les pairs).
+  L'heure est proposée par le client de la transaction : ce n'est pas une horloge certifiée.
+- `artifact_type` : `ORIGINAL_IMAGE` | `PREPROCESSED_IMAGE` | `FEATURES` | `PREDICTION` | `VALIDATION` | `EXPLANATION` | `FINAL_RESULT`.
 
-Chaîne de provenance :
-ORIGINAL_IMAGE -> PREPROCESSED_IMAGE -> PREDICTION -> VALIDATION -> EXPLANATION -> FINAL_RESULT
+Chaîne de provenance (chaque artefact référence le précédent par `parent_artifact_id`) :
 
-> **Point ouvert (à décider à deux)** : le chaincode accepte aussi le type `FEATURES`, mais il n'est pas dans la chaîne
-> de l'`ArtifactRecorder`. Soit on crée un `features.json` (résumé du prétraitement : opérations, paramètres, indicateurs
-> de qualité) enregistré comme artefact `FEATURES`, soit ce résumé va dans `final_result.json`.
+ORIGINAL_IMAGE → PREPROCESSED_IMAGE → FEATURES → PREDICTION → VALIDATION → EXPLANATION → FINAL_RESULT
 
-## 4. Fonctions du chaincode
+- `FEATURES` (`features.json`) = le résumé du prétraitement (`summary` de `preprocess_file` : format et taille d'entrée,
+  indicateurs de qualité, étapes appliquées, configuration). Décision prise : il fait partie de la chaîne.
+- Arrêt précoce : `FINAL_RESULT` est relié directement au dernier artefact enregistré
+  (image invalide : `ORIGINAL_IMAGE → FINAL_RESULT` ; panne du modèle : `… → FEATURES → FINAL_RESULT`).
+- Grad-CAM est **calculé** avant la validation (elle contrôle sa cohérence) mais **enregistré** après, dans l'ordre de la chaîne du sujet.
 
-| Fonction | Rôle |
-|---|---|
-| `RegisterArtifact(json)` | Enregistre un artefact |
-| `GetArtifact(artifact_id)` | Lit un artefact |
-| `GetCaseHistory(case_id)` | Tous les artefacts d'un cas |
-| `VerifyHash(artifact_id, sha256)` | Compare un hash à celui enregistré |
+## 5. Fonctions du chaincode
 
-## 5. Organisation du stockage hors chaîne
+| Fonction | Rôle | Qui |
+|---|---|---|
+| `RegisterArtifact(json)` | Enregistre un artefact (jamais d'écrasement, parent obligatoire et du même cas) | Org1 seulement |
+| `GetArtifact(artifact_id)` | Lit un artefact | tous |
+| `GetCaseHistory(case_id)` | Tous les artefacts d'un cas, dans l'ordre de la chaîne | tous |
+| `VerifyHash(artifact_id, sha256)` | Compare un hash à celui enregistré → `INTEGRITY_VERIFIED` / `MODIFICATION_DETECTED` | tous |
+
+## 6. Organisation du stockage hors chaîne
 
 ```
 storage/cases/CASE_001/
-  original.png
-  preprocessed.png
-  prediction.json
-  validation.json
-  gradcam.png
-  final_result.json
+  original.png        image reçue, convertie en PNG (c'est ce fichier qui est haché, puis prétraité)
+  preprocessed.png    image 224×224 donnée au modèle
+  features.json       résumé du prétraitement
+  prediction.json     sortie du modèle (section 1)
+  validation.json     sortie de la validation (section 2)
+  gradcam.png         carte Grad-CAM superposée à l'image prétraitée
+  final_result.json   résultat final + journal des agents (section 3)
 ```
 
-## 6. Endpoints API (proposition)
+Jamais de nom de patient ni de nom de fichier d'origine. Un fichier n'est jamais écrasé.
+
+## 7. Endpoints de l'API
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| POST | `/cases` | Upload + lance le pipeline |
-| GET | `/cases/{id}` | Résultat du cas |
+| GET | `/` | Interface web (`frontend/index.html`) |
+| POST | `/cases` | Upload (JPEG ou PNG, 10 Mo max) → `case_id` + lancement de l'orchestrateur |
+| GET | `/cases/{id}` | Résultat du cas (`final_result.json`) |
+| GET | `/cases/{id}/files/{nom}` | Un des 7 fichiers ci-dessus (liste fermée), pour l'affichage |
 | GET | `/cases/{id}/history` | Historique blockchain |
-| POST | `/cases/{id}/verify` | Vérifie l'intégrité |
+| POST | `/cases/{id}/verify` | Vérifie l'intégrité de tous les fichiers du cas |

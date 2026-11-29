@@ -94,6 +94,7 @@ def test_image_valide_chaine_complete_acceptee(env):
     assert final["status"] == "ACCEPTED" and final["status_label"] == "Accepté"
     assert final["predicted_class"] == "glioma"
     assert chain(client) == FULL_CHAIN
+    assert all(len(a["tx_id"]) == 64 for a in client.get_case_history("CASE_001"))
     assert read_json(storage, "final_result.json") == final          # ce qui est renvoyé = ce qui est haché
     assert read_json(storage, "prediction.json")["confidence"] == 0.995
     assert read_json(storage, "features.json")["module"] == "preprocessing"

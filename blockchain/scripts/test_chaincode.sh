@@ -55,6 +55,7 @@ out=$(invoke RegisterArtifact "$A1"); echo "$out" | grep -q "status:200"; check 
 out=$(invoke RegisterArtifact "$A2"); echo "$out" | grep -q "status:200"; check "Org1 enregistre PREPROCESSED_IMAGE (parent = original)" $?
 
 out=$(query GetArtifact "$ORIG"); echo "$out" | jq -e --arg h "$H_ABC" '.sha256==$h' >/dev/null 2>&1; check "GetArtifact renvoie le bon hash" $?
+out=$(query GetArtifact "$ORIG"); echo "$out" | jq -e '.tx_id|test("^[0-9a-f]{64}$")' >/dev/null 2>&1; check "GetArtifact renvoie l'identifiant de transaction" $?
 out=$(query GetCaseHistory "$CASE"); echo "$out" | jq -e 'length==2' >/dev/null 2>&1; check "GetCaseHistory renvoie 2 artefacts" $?
 out=$(query VerifyHash "$ORIG" "$H_ABC"); echo "$out" | grep -q INTEGRITY_VERIFIED; check "VerifyHash : hash identique -> INTEGRITY_VERIFIED" $?
 out=$(query VerifyHash "$ORIG" "$H_EMPTY"); echo "$out" | grep -q MODIFICATION_DETECTED; check "VerifyHash : hash différent -> MODIFICATION_DETECTED" $?

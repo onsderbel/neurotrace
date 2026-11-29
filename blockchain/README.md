@@ -29,7 +29,7 @@ La blockchain ne stocke que des empreintes SHA-256 et des métadonnées : jamais
 La clé API reste dans votre dossier personnel : ne la mettez jamais dans Git.
 
 ## Démarrage
-1. Réseau + chaîne de code (arrête, relance, déploie et teste ; attendu : `11 OK, 0 KO`) :
+1. Réseau + chaîne de code (arrête, relance, déploie et teste ; attendu : `12 OK, 0 KO`) :
 
         bash blockchain/scripts/reset_all.sh
 

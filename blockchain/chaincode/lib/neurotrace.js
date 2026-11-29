@@ -56,6 +56,7 @@ class NeuroTrace extends Contract {
       artifact_type: input.artifact_type,
       sha256: input.sha256.toLowerCase(),
       timestamp: this._txTime(ctx),          // heure de la transaction (fixée par le client, identique sur tous les peers)
+      tx_id: ctx.stub.getTxID(),             // identifiant de la transaction Fabric qui a enregistré l'artefact
       model_version: input.model_version || null,
       parent_artifact_id: parentId,
       storage_ref: input.storage_ref,
