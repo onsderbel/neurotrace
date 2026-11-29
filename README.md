@@ -104,7 +104,10 @@ Modes sans Fabric (développement, ou plan B) :
 
 ## Tests
 
-    source .venv/bin/activate && pytest
+    source .venv/bin/activate && GATEWAY_API_KEY=$(cat ~/.neurotrace_key) pytest
+
+La clé est nécessaire quand le gateway est lancé : le test d'intégration l'appelle vraiment, et sans clé le gateway
+répond `401` (ce test échoue alors, c'est la protection qui fonctionne). Gateway arrêté : ce test est sauté.
 
 - `ai/`, `traceability/`, `backend/`, `orchestrator/` : 139 tests (le test du vrai gateway est sauté si le gateway n'est pas lancé ;
   le test du vrai modèle est sauté si `neurotrace_model.pt` est absent).
