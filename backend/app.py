@@ -36,7 +36,9 @@ def to_png(data: bytes) -> bytes:
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG")
         return buf.getvalue()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as e:
+    except UnidentifiedImageError:
+        raise ValueError("Image invalide : le fichier n'est pas une image JPEG ou PNG lisible") from None
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise ValueError(f"Image invalide : {e}") from e
 
 
