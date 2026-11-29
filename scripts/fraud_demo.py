@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -29,9 +30,10 @@ def fake_content(case_id, filename):
         return b"\x89PNG\r\n\x1a\n" + f"DEMO-SYNTHETIC {filename} {case_id}".encode()
     docs = {
         "prediction.json": {"case_id": case_id, "predicted_class": "glioma", "confidence": 0.92,
-                            "model_id": "mobilenetv2_brain_mri", "model_version": "1.0.0"},
-        "validation.json": {"case_id": case_id, "status": "ACCEPTED", "reasons": ["confidence >= 0.90"]},
-        "final_result.json": {"case_id": case_id, "predicted_class": "glioma", "status": "ACCEPTED"},
+                            "model_id": "resnet18_brain_mri", "model_version": "1.0.0"},
+        "validation.json": {"case_id": case_id, "status": "REVIEW_REQUIRED",
+                            "reasons": ["Confiance 0.9200 inférieure au seuil d'acceptation 0.99"]},
+        "final_result.json": {"case_id": case_id, "predicted_class": "glioma", "status": "REVIEW_REQUIRED"},
     }
     return json.dumps(docs[filename], indent=2).encode()
 
@@ -71,7 +73,10 @@ def main():
     ap.add_argument("--file", default="prediction.json", help="fichier à modifier")
     args = ap.parse_args()
 
-    client, storage = BlockchainClient(), CaseStorage()
+    client = BlockchainClient()
+    # Nouveau cas de démonstration : stockage temporaire, pour ne pas mélanger ces données synthétiques
+    # avec les vrais cas de storage/cases (ni fausser la numérotation CASE_001, CASE_002...).
+    storage = CaseStorage() if args.case else CaseStorage(root=tempfile.mkdtemp(prefix="neurotrace_fraude_"))
     case_id = args.case or f"CASE_{int(time.time())}"
     print(f"Cas : {case_id}")
     try:

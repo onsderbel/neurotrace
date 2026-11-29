@@ -1,4 +1,6 @@
 """Faux client blockchain en mémoire : même interface et mêmes règles que le chaincode."""
+import hashlib
+import os
 import re
 from datetime import datetime, timezone
 
@@ -34,6 +36,7 @@ class FakeBlockchainClient:
             if self._arts[parent]["case_id"] != a["case_id"]:
                 raise BlockchainError(f"400 : Le parent {parent} appartient à un autre cas")
         a["sha256"] = a["sha256"].lower()
+        a["tx_id"] = hashlib.sha256(os.urandom(16)).hexdigest()   # comme Fabric : 64 caractères hexadécimaux
         a["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         a["model_version"] = a.get("model_version")
         a["parent_artifact_id"] = parent or None
